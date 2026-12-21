@@ -27,17 +27,20 @@ export interface AuthRoutesOptions {
   db?: DbClient;
 }
 
+export function createRequireAuth(resolveDb: () => DbClient) {
+  return async function requireAuth(req: FastifyRequest): Promise<void> {
+    const { userId, kind } = await authenticateBearerToken(resolveDb(), req.headers.authorization);
+    req.authUserId = userId;
+    req.authTokenKind = kind;
+  };
+}
+
 export async function registerAuthRoutes(
   app: FastifyInstance,
   options: AuthRoutesOptions = {},
 ): Promise<void> {
   const resolveDb = () => options.db ?? getDb();
-
-  async function requireAuth(req: FastifyRequest): Promise<void> {
-    const { userId, kind } = await authenticateBearerToken(resolveDb(), req.headers.authorization);
-    req.authUserId = userId;
-    req.authTokenKind = kind;
-  }
+  const requireAuth = createRequireAuth(resolveDb);
 
   app.post("/api/eval/token", async (req, reply) => {
     const input = EvalTokenRequestSchema.parse(req.body);

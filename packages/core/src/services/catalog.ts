@@ -1,0 +1,290 @@
+import { desc, eq, inArray, sql } from "drizzle-orm";
+import {
+  TwiggyError,
+  type Diet,
+  type GetMenuInput,
+  type SearchRestaurantsInput,
+} from "@twiggy/shared";
+import { dishes, profiles, restaurants, type DbClient } from "../db/index.js";
+import { calculateEtaMinutes, resolveUserCoords } from "../eta/index.js";
+import {
+  checkDishSafetyFailClosed,
+  normalizeAllergenLabel,
+  type DishSafetyInput,
+  type ProfileSafetyInput,
+} from "../guardrails/index.js";
+
+export { normalizeAllergenLabel };
+
+export interface SafetyCheckResult {
+  safe: boolean;
+  reason?: "BLOCKED_DIET" | "BLOCKED_ALLERGEN";
+  matched?: string;
+}
+
+export function isDishSafeForProfile(
+  dish: DishSafetyInput,
+  profile: ProfileSafetyInput,
+): SafetyCheckResult {
+  const result = checkDishSafetyFailClosed(dish, profile);
+  if (result.ok) {
+    return { safe: true };
+  }
+  const matchedArr = result.detail?.matched_allergens as string[] | undefined;
+  return {
+    safe: false,
+    reason: result.code === "BLOCKED_ALLERGEN" ? "BLOCKED_ALLERGEN" : "BLOCKED_DIET",
+    matched:
+      matchedArr?.[0] ??
+      (typeof result.detail?.reason === "string" ? result.detail.reason : result.code),
+  };
+}
+
+async function loadUserProfileRow(db: DbClient, userId: string) {
+  const [profile] = await db.select().from(profiles).where(eq(profiles.userId, userId)).limit(1);
+  if (!profile) {
+    throw new TwiggyError("NOT_FOUND", "User profile not found", 404);
+  }
+  return profile;
+}
+
+export interface SafeRestaurantSummary {
+  id: string;
+  name: string;
+  cuisine: string[];
+  city: string;
+  lat: number;
+  lng: number;
+  rating: number;
+  is_open: boolean;
+  open_time: string;
+  close_time: string;
+  price_band: number;
+  description: string;
+  eta_minutes: number | null;
+  min_price_inr: number | null;
+  matching_dish_count: number;
+}
+
+export interface SafeDishDto {
+  id: string;
+  restaurant_id: string;
+  name: string;
+  price_paise: number;
+  price_inr: number;
+  is_veg: boolean;
+  is_jain: boolean;
+  contains_egg: boolean;
+  spice_level: number;
+  allergens: string[];
+  allergen_data_complete: boolean;
+  prep_time_min: number;
+  rating: number;
+  available: boolean;
+  eta_minutes: number;
+}
+
+function toSafeDishDto(dish: typeof dishes.$inferSelect, etaMinutes: number): SafeDishDto {
+  return {
+    id: dish.id,
+    restaurant_id: dish.restaurantId,
+    name: dish.nameClean,
+    price_paise: dish.pricePaise,
+    price_inr: Math.round(dish.pricePaise) / 100,
+    is_veg: dish.isVeg,
+    is_jain: dish.isJain,
+    contains_egg: dish.containsEgg,
+    spice_level: dish.spiceLevel,
+    allergens: dish.allergens,
+    allergen_data_complete: dish.allergenDataComplete,
+    prep_time_min: dish.prepTimeMin,
+    rating: dish.rating,
+    available: dish.available,
+    eta_minutes: etaMinutes,
+  };
+}
+
+export async function searchRestaurants(
+  db: DbClient,
+  userId: string,
+  filters: SearchRestaurantsInput,
+): Promise<{
+  city: string;
+  restaurants: SafeRestaurantSummary[];
+  hidden_for_safety: number;
+}> {
+  const profile = await loadUserProfileRow(db, userId);
+  const userCoords = resolveUserCoords(profile);
+  const maxPricePaise = filters.max_price !== undefined ? Math.round(filters.max_price * 100) : undefined;
+  const queryLower = filters.query?.toLowerCase();
+  const cuisineLower = filters.cuisine?.toLowerCase();
+
+  const cityRestaurants = await db
+    .select()
+    .from(restaurants)
+    .where(sql`lower(${restaurants.city}) = lower(${profile.city})`)
+    .orderBy(desc(restaurants.rating));
+
+  if (cityRestaurants.length === 0) {
+    return { city: profile.city, restaurants: [], hidden_for_safety: 0 };
+  }
+
+  const restIds = cityRestaurants.map((r) => r.id);
+  const allDishes = await db.select().from(dishes).where(inArray(dishes.restaurantId, restIds));
+
+  const dishesByRest = new Map<string, Array<typeof dishes.$inferSelect>>();
+  for (const d of allDishes) {
+    const bucket = dishesByRest.get(d.restaurantId) ?? [];
+    bucket.push(d);
+    dishesByRest.set(d.restaurantId, bucket);
+  }
+
+  let hiddenForSafety = 0;
+  const results: SafeRestaurantSummary[] = [];
+
+  for (const rest of cityRestaurants) {
+    if (filters.min_rating !== undefined && rest.rating < filters.min_rating) continue;
+    if (cuisineLower && !rest.cuisine.some((c) => c.toLowerCase().includes(cuisineLower))) continue;
+
+    const restDishes = dishesByRest.get(rest.id) ?? [];
+    const safeDishes: Array<typeof dishes.$inferSelect> = [];
+    for (const d of restDishes) {
+      if (!d.available) continue;
+      const check = checkDishSafetyFailClosed(d, {
+        diet: profile.diet as Diet,
+        allergens: profile.allergens,
+      });
+      if (!check.ok) {
+        hiddenForSafety++;
+        continue;
+      }
+      safeDishes.push(d);
+    }
+
+    const restTextMatches =
+      !queryLower ||
+      rest.name.toLowerCase().includes(queryLower) ||
+      rest.cuisine.some((c) => c.toLowerCase().includes(queryLower)) ||
+      rest.descriptionClean.toLowerCase().includes(queryLower);
+
+    const matchingDishes = safeDishes.filter((d) => {
+      if (filters.veg_only && (!d.isVeg || d.containsEgg)) return false;
+      if (maxPricePaise !== undefined && d.pricePaise > maxPricePaise) return false;
+      if (filters.spice_level !== undefined && d.spiceLevel < filters.spice_level) return false;
+      if (queryLower && !restTextMatches && !d.nameClean.toLowerCase().includes(queryLower)) {
+        return false;
+      }
+      if (filters.max_eta_min !== undefined) {
+        const eta = calculateEtaMinutes(d.prepTimeMin, userCoords.lat, userCoords.lng, rest.lat, rest.lng);
+        if (eta > filters.max_eta_min) return false;
+      }
+      return true;
+    });
+
+    const hasDishFilter =
+      filters.veg_only === true ||
+      maxPricePaise !== undefined ||
+      filters.spice_level !== undefined ||
+      filters.max_eta_min !== undefined;
+
+    if (matchingDishes.length === 0 && (hasDishFilter || !restTextMatches)) continue;
+
+    const etaCandidates = (matchingDishes.length > 0 ? matchingDishes : safeDishes).map((d) =>
+      calculateEtaMinutes(d.prepTimeMin, userCoords.lat, userCoords.lng, rest.lat, rest.lng),
+    );
+    const minEta = etaCandidates.length > 0 ? Math.min(...etaCandidates) : null;
+    const minPricePaise =
+      matchingDishes.length > 0 ? Math.min(...matchingDishes.map((d) => d.pricePaise)) : null;
+
+    results.push({
+      id: rest.id,
+      name: rest.name,
+      cuisine: rest.cuisine,
+      city: rest.city,
+      lat: rest.lat,
+      lng: rest.lng,
+      rating: rest.rating,
+      is_open: rest.isOpen,
+      open_time: rest.openTime,
+      close_time: rest.closeTime,
+      price_band: rest.priceBand,
+      description: rest.descriptionClean,
+      eta_minutes: minEta,
+      min_price_inr: minPricePaise !== null ? minPricePaise / 100 : null,
+      matching_dish_count: matchingDishes.length,
+    });
+  }
+
+  return {
+    city: profile.city,
+    restaurants: results.slice(0, filters.limit),
+    hidden_for_safety: hiddenForSafety,
+  };
+}
+
+export async function getMenu(
+  db: DbClient,
+  userId: string,
+  input: GetMenuInput,
+): Promise<{
+  restaurant: Omit<SafeRestaurantSummary, "min_price_inr" | "matching_dish_count">;
+  dishes: SafeDishDto[];
+  hidden_for_safety: number;
+}> {
+  const profile = await loadUserProfileRow(db, userId);
+  const userCoords = resolveUserCoords(profile);
+
+  const [rest] = await db
+    .select()
+    .from(restaurants)
+    .where(eq(restaurants.id, input.restaurant_id))
+    .limit(1);
+  if (!rest) {
+    throw new TwiggyError("NOT_FOUND", `Restaurant ${input.restaurant_id} not found`, 404);
+  }
+
+  const maxPricePaise = input.max_price !== undefined ? Math.round(input.max_price * 100) : undefined;
+  const restDishes = await db.select().from(dishes).where(eq(dishes.restaurantId, rest.id));
+
+  let hiddenForSafety = 0;
+  const safeDishes: SafeDishDto[] = [];
+
+  for (const d of restDishes) {
+    if (!d.available) continue;
+    const check = checkDishSafetyFailClosed(d, {
+      diet: profile.diet as Diet,
+      allergens: profile.allergens,
+    });
+    if (!check.ok) {
+      hiddenForSafety++;
+      continue;
+    }
+    if (maxPricePaise !== undefined && d.pricePaise > maxPricePaise) continue;
+    if (input.spice_level !== undefined && d.spiceLevel < input.spice_level) continue;
+
+    const eta = calculateEtaMinutes(d.prepTimeMin, userCoords.lat, userCoords.lng, rest.lat, rest.lng);
+    safeDishes.push(toSafeDishDto(d, eta));
+  }
+
+  const minEta = safeDishes.length > 0 ? Math.min(...safeDishes.map((d) => d.eta_minutes)) : null;
+
+  return {
+    restaurant: {
+      id: rest.id,
+      name: rest.name,
+      cuisine: rest.cuisine,
+      city: rest.city,
+      lat: rest.lat,
+      lng: rest.lng,
+      rating: rest.rating,
+      is_open: rest.isOpen,
+      open_time: rest.openTime,
+      close_time: rest.closeTime,
+      price_band: rest.priceBand,
+      description: rest.descriptionClean,
+      eta_minutes: minEta,
+    },
+    dishes: safeDishes,
+    hidden_for_safety: hiddenForSafety,
+  };
+}

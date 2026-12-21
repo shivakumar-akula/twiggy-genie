@@ -1,13 +1,16 @@
 import Fastify from "fastify";
-import { TwiggyError, type DbClient } from "@twiggy/core";
+import { resolveGuardrailsMode, TwiggyError, type DbClient } from "@twiggy/core";
 import { ZodError, type HealthResponse } from "@twiggy/shared";
 import { registerAuthRoutes } from "./routes/auth.js";
+import { registerCommerceRoutes } from "./routes/commerce.js";
 
 export interface BuildServerOptions {
   db?: DbClient;
 }
 
 export function buildServer(options: BuildServerOptions = {}) {
+  resolveGuardrailsMode();
+
   const app = Fastify({ logger: false });
 
   app.setErrorHandler((error, _req, reply) => {
@@ -42,6 +45,7 @@ export function buildServer(options: BuildServerOptions = {}) {
 
   app.register(async (instance) => {
     await registerAuthRoutes(instance, { db: options.db });
+    await registerCommerceRoutes(instance, { db: options.db });
   });
 
   return app;

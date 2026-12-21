@@ -54,4 +54,4 @@ export async function withUserScope<T>(
 }
 
 export * from "./schema.js";
-export { and, eq, gt, sql } from "drizzle-orm";
+export { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";

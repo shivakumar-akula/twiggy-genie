@@ -9,6 +9,16 @@ export type Diet = z.infer<typeof DietSchema>;
 export const ApiTokenKindSchema = z.enum(["web", "eval", "mcp"]);
 export type ApiTokenKind = z.infer<typeof ApiTokenKindSchema>;
 
+export const OrderStatusSchema = z.enum([
+  "PLACED",
+  "ACCEPTED",
+  "PREPARING",
+  "OUT_FOR_DELIVERY",
+  "DELIVERED",
+  "CANCELLED",
+]);
+export type OrderStatus = z.infer<typeof OrderStatusSchema>;
+
 export const HealthResponseSchema = z.object({
   status: z.literal("ok"),
   timestamp: z.string(),
@@ -75,4 +85,42 @@ export const UpdateProfileRequestSchema = z.object({
   default_budget: z.number().int().positive().nullable().optional(),
 });
 export type UpdateProfileRequest = z.infer<typeof UpdateProfileRequestSchema>;
+
+export const SearchRestaurantsInputSchema = z.object({
+  query: z.string().trim().min(1).optional(),
+  cuisine: z.string().trim().min(1).optional(),
+  veg_only: z.boolean().optional(),
+  max_price: z.number().positive().optional(),
+  min_rating: z.number().min(0).max(5).optional(),
+  max_eta_min: z.number().int().positive().optional(),
+  spice_level: z.number().int().min(0).max(5).optional(),
+  limit: z.number().int().min(1).max(50).default(10),
+});
+export type SearchRestaurantsInput = z.infer<typeof SearchRestaurantsInputSchema>;
+
+export const GetMenuInputSchema = z.object({
+  restaurant_id: z.string().trim().min(1),
+  max_price: z.number().positive().optional(),
+  spice_level: z.number().int().min(0).max(5).optional(),
+});
+export type GetMenuInput = z.infer<typeof GetMenuInputSchema>;
+
+export const AddToCartInputSchema = z.object({
+  restaurant_id: z.string().trim().min(1),
+  dish_id: z.string().trim().min(1),
+  qty: z.number().int().min(1).max(20),
+});
+export type AddToCartInput = z.infer<typeof AddToCartInputSchema>;
+
+export const OrderIdInputSchema = z.object({
+  order_id: z.string().uuid(),
+});
+export type OrderIdInput = z.infer<typeof OrderIdInputSchema>;
+
+export const PlaceOrderInputSchema = z.object({
+  confirmation_id: z.string().uuid(),
+  acknowledge_high_value: z.boolean().optional(),
+});
+export type PlaceOrderInput = z.infer<typeof PlaceOrderInputSchema>;
+
 export { ZodError } from "zod";
