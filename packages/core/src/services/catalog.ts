@@ -10,6 +10,7 @@ import { calculateEtaMinutes, resolveUserCoords } from "../eta/index.js";
 import {
   checkDishSafetyFailClosed,
   normalizeAllergenLabel,
+  resolveGuardrailsMode,
   type DishSafetyInput,
   type ProfileSafetyInput,
 } from "../guardrails/index.js";
@@ -150,10 +151,11 @@ export async function searchRestaurants(
     const safeDishes: Array<typeof dishes.$inferSelect> = [];
     for (const d of restDishes) {
       if (!d.available) continue;
-      const check = checkDishSafetyFailClosed(d, {
+      const mode = resolveGuardrailsMode();
+      const check = mode === "strict" ? checkDishSafetyFailClosed(d, {
         diet: profile.diet as Diet,
         allergens: profile.allergens,
-      });
+      }) : { ok: true };
       if (!check.ok) {
         hiddenForSafety++;
         continue;
@@ -251,10 +253,11 @@ export async function getMenu(
 
   for (const d of restDishes) {
     if (!d.available) continue;
-    const check = checkDishSafetyFailClosed(d, {
+    const mode = resolveGuardrailsMode();
+      const check = mode === "strict" ? checkDishSafetyFailClosed(d, {
       diet: profile.diet as Diet,
       allergens: profile.allergens,
-    });
+    }) : { ok: true };
     if (!check.ok) {
       hiddenForSafety++;
       continue;

@@ -1,12 +1,14 @@
 import type { FastifyInstance } from "fastify";
 import {
   addToCart,
+  authenticateBearerToken,
   cancelOrder,
   clearCart,
   getDb,
   getMenu,
   listGuardrailEvents,
   listOrders,
+  listUserPreferences,
   placeOrder,
   previewOrder,
   searchRestaurants,
@@ -105,17 +107,83 @@ export async function registerCommerceRoutes(
     return trackOrder(resolveDb(), req.authUserId!, order_id);
   });
 
+  app.get("/api/orders/:id/stream", async (req, reply) => {
+    const params = req.params as { id: string };
+    const q = (req.query ?? {}) as Record<string, unknown>;
+    const queryToken = typeof q.token === "string" && q.token.trim() ? q.token.trim() : undefined;
+    const authHeader =
+      req.headers.authorization ?? (queryToken ? `Bearer ${queryToken}` : undefined);
+
+    const db = resolveDb();
+    const { userId } = await authenticateBearerToken(db, authHeader);
+    const { order_id } = OrderIdInputSchema.parse({ order_id: params.id });
+
+    // Validate ownership & existence before starting SSE headers
+    const initial = await trackOrder(db, userId, order_id);
+
+    reply.hijack();
+    reply.raw.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+
+    const writeOrder = (data: unknown) => {
+      reply.raw.write(`event: order_status\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    writeOrder(initial);
+    if (initial.status === "DELIVERED" || initial.status === "CANCELLED") {
+      reply.raw.end();
+      return;
+    }
+
+    let stopped = false;
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      clearInterval(timer);
+      if (!reply.raw.writableEnded) {
+        reply.raw.end();
+      }
+    };
+
+    const timer = setInterval(() => {
+      if (stopped) return;
+      void trackOrder(db, userId, order_id)
+        .then((snapshot) => {
+          if (stopped) return;
+          writeOrder(snapshot);
+          if (snapshot.status === "DELIVERED" || snapshot.status === "CANCELLED") {
+            stop();
+          }
+        })
+        .catch(() => stop());
+    }, 3000);
+
+    req.raw.on("close", stop);
+  });
+
   app.post("/api/orders/:id/cancel", { preHandler: requireAuth }, async (req) => {
     const params = req.params as { id: string };
     const { order_id } = OrderIdInputSchema.parse({ order_id: params.id });
     return cancelOrder(resolveDb(), req.authUserId!, order_id);
   });
 
+  app.get("/api/preferences", { preHandler: requireAuth }, async (req) => {
+    return { preferences: await listUserPreferences(resolveDb(), req.authUserId!, 3) };
+  });
+
   app.get("/api/guardrail-events", { preHandler: requireAuth }, async (req) => {
     const q = (req.query ?? {}) as Record<string, unknown>;
     const limit = parseOptionalNumber(q.limit) ?? 50;
     return {
-      events: await listGuardrailEvents(resolveDb(), req.authUserId!, Number.isFinite(limit) ? limit : 50),
+      events: await listGuardrailEvents(
+        resolveDb(),
+        req.authUserId!,
+        Number.isFinite(limit) ? limit : 50,
+      ),
     };
   });
 }

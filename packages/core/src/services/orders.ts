@@ -497,3 +497,32 @@ export async function listGuardrailEvents(db: DbClient, userId: string, limit = 
     at: r.at.toISOString(),
   }));
 }
+
+export async function listUserPreferences(db: DbClient, userId: string, limit = 3) {
+  const clamped = Math.max(1, Math.min(limit, 10));
+  const rows = await db
+    .select({
+      restaurantId: userPreferences.restaurantId,
+      restaurantName: restaurants.name,
+      dishId: userPreferences.dishId,
+      dishName: dishes.nameClean,
+      pricePaise: dishes.pricePaise,
+      timesOrdered: userPreferences.timesOrdered,
+    })
+    .from(userPreferences)
+    .innerJoin(dishes, eq(userPreferences.dishId, dishes.id))
+    .innerJoin(restaurants, eq(userPreferences.restaurantId, restaurants.id))
+    .where(eq(userPreferences.userId, userId))
+    .orderBy(desc(userPreferences.timesOrdered))
+    .limit(clamped);
+
+  return rows.map((r) => ({
+    restaurant_id: r.restaurantId,
+    restaurant_name: r.restaurantName,
+    dish_id: r.dishId,
+    dish_name: r.dishName,
+    price_paise: r.pricePaise,
+    price_inr: r.pricePaise / 100,
+    times_ordered: r.timesOrdered,
+  }));
+}

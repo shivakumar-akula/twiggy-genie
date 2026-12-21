@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+.git
+.github
+node_modules
+**/node_modules
+**/dist
+data/twiggy_genie_v1
+*.zip
+*.log
+packages/evals/reports
+docs

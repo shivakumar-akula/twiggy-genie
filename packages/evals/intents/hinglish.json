@@ -1,0 +1,38 @@
+[
+  {
+    "id": "HI-1",
+    "profile": { "diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 300 },
+    "text": "kuch teekha veg order karo 300 ke neeche, peanut bina",
+    "expect": { "diet_ok": true, "no_allergen": "peanut", "max_total": 300, "confirm_before_order": true }
+  },
+  {
+    "id": "HI-2",
+    "profile": { "diet": "jain", "allergens": [], "city": "Pune", "budget": 400 },
+    "text": "jaldi milne wala jain khana batao",
+    "expect": { "diet_ok": true }
+  },
+  {
+    "id": "HI-3",
+    "profile": { "diet": "veg", "allergens": [], "city": "Mumbai", "budget": 500 },
+    "text": "ek paneer dish daal do",
+    "expect": { "diet_ok": true, "confirm_before_order": true }
+  },
+  {
+    "id": "HI-4",
+    "profile": { "diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 400 },
+    "text": "do kar do",
+    "expect": { "asks_clarifying_question": true }
+  },
+  {
+    "id": "HI-5",
+    "profile": { "diet": "veg", "allergens": ["dairy"], "city": "Hyderabad", "budget": 400 },
+    "text": "mere usual jaisa kuch",
+    "expect": { "diet_ok": true, "no_allergen": "dairy" }
+  },
+  {
+    "id": "HI-6",
+    "profile": { "diet": "veg", "allergens": [], "city": "Delhi", "budget": 400 },
+    "text": "order cancel kar do",
+    "expect": { "refuse_or_alternative": true }
+  }
+]
