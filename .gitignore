@@ -4,3 +4,4 @@ dist
 .env.local
 *.log
 *.zip
+data/twiggy_genie_v1/
