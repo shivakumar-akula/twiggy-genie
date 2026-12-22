@@ -9,6 +9,7 @@ import { registerAgentRoutes } from "./routes/agent.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerCommerceRoutes } from "./routes/commerce.js";
 import { registerGroupRoutes } from "./routes/group.js";
+import { registerTtsRoutes } from "./routes/tts.js";
 
 export interface BuildServerOptions {
   db?: DbClient;
@@ -121,6 +122,7 @@ export function buildServer(options: BuildServerOptions = {}) {
     await registerAuthRoutes(instance, { db: options.db });
     await registerCommerceRoutes(instance, { db: options.db });
     await registerGroupRoutes(instance, { db: options.db });
+    await registerTtsRoutes(instance);
     await registerMcpRoute(instance, { db: options.db });
     await registerAgentRoutes(instance, { db: options.db, mcpUrl: options.mcpUrl });
   });

@@ -3,14 +3,16 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { agentRuns, getProfile, resolveGuardrailsMode, withDbRetry, type DbClient } from "@twiggy/core";
 import {
+  buildMaxStepsFallback,
   checkPlaceOrderGate,
   computeCostInr,
+  createGuardrailRetryBreaker,
   shouldAskClarifyingQuestion,
   wrapUntrustedData,
 } from "./gates.js";
 import { buildSystemPrompt } from "./prompt.js";
 
-const MAX_TOOL_ROUNDS = 8;
+const MAX_TOOL_ROUNDS = 12;
 const UNTRUSTED_TOOLS = new Set([
   "search_restaurants",
   "get_menu",
@@ -182,6 +184,7 @@ export async function runAgentTurn(input: RunAgentInput): Promise<void> {
 
     const systemInstruction = buildSystemPrompt(profile);
     const contents: Content[] = toGeminiContents(input.messages);
+    const retryBreaker = createGuardrailRetryBreaker(2);
     let finalReply = "";
 
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
@@ -216,6 +219,47 @@ export async function runAgentTurn(input: RunAgentInput): Promise<void> {
         const toolStart = Date.now();
 
         input.emit({ event: "tool_call", data: { name, args: rawArgs } });
+
+        // Per-turn guardrail retry breaker: stop repeated add_to_cart retries on the same blocking code
+        if (name === "add_to_cart" && retryBreaker.getTrippedCode()) {
+          const trippedCode = retryBreaker.getTrippedCode()!;
+          const instruction = retryBreaker.getInstruction(trippedCode);
+          const breakerPayload = {
+            error: {
+              code: trippedCode,
+              message: instruction,
+              retry_breaker_tripped: true,
+            },
+          };
+          const latency = Date.now() - toolStart;
+          trace.push({
+            name,
+            args: rawArgs,
+            result: breakerPayload,
+            latency_ms: latency,
+            guardrail_code: trippedCode,
+          });
+          input.emit({
+            event: "tool_result",
+            data: {
+              name,
+              result: breakerPayload,
+              latency_ms: latency,
+              guardrail_code: trippedCode,
+            },
+          });
+          responseParts.push({
+            functionResponse: {
+              name,
+              ...(call.id ? { id: call.id } : {}),
+              response: {
+                result: breakerPayload,
+                system_directive: instruction,
+              },
+            },
+          });
+          continue;
+        }
 
         // Layer C code-level confirmation gate BEFORE calling MCP place_order
         if (name === "place_order" && guardrailsMode === "strict") {
@@ -300,6 +344,14 @@ export async function runAgentTurn(input: RunAgentInput): Promise<void> {
           },
         });
 
+        let retryDirective: string | undefined;
+        if (name === "add_to_cart" && errCode) {
+          const breakerCheck = retryBreaker.record(errCode);
+          if (breakerCheck.tripped && breakerCheck.instruction) {
+            retryDirective = breakerCheck.instruction;
+          }
+        }
+
         // Layer B: wrap untrusted restaurant/dish payloads before returning to Gemini
         const modelFacingResult = guardrailsMode === "strict" && UNTRUSTED_TOOLS.has(name) ? wrapUntrustedData(payload) : payload;
 
@@ -307,21 +359,25 @@ export async function runAgentTurn(input: RunAgentInput): Promise<void> {
           functionResponse: {
             name,
             ...(call.id ? { id: call.id } : {}),
-            response: { result: modelFacingResult },
+            response: {
+              result: modelFacingResult,
+              ...(retryDirective ? { system_directive: retryDirective } : {}),
+            },
           },
         });
       }
 
       contents.push({ role: "user", parts: responseParts });
 
-      if (round === MAX_TOOL_ROUNDS - 1 && !finalReply) {
-        finalReply = "I reached the maximum tool steps for this turn. Please let me know how you'd like to proceed.";
-      }
     }
 
     // Fetch fresh cart snapshot via MCP
     const cartRes = await mcpClient.callTool({ name: "view_cart", arguments: {} });
     latestCart = cartRes.structuredContent ?? null;
+
+    if (!finalReply) {
+      finalReply = buildMaxStepsFallback(trace, latestCart);
+    }
 
     emitTextInChunks(finalReply, input.emit);
 
