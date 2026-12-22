@@ -5,7 +5,7 @@ An MCP-native, guardrail-enforced AI food-ordering agent and interactive cockpit
 - **Live Deployment:** https://twiggy-genie-g0a1.onrender.com
 - **Public GitHub Repo:** https://github.com/shivakumar-akula/twiggy-genie
 - **MCP Endpoint:** `https://twiggy-genie-g0a1.onrender.com/mcp` (stateless Streamable HTTP, Bearer auth)
-- **Docs:** [Architecture](docs/ARCHITECTURE.md) · [Walkthrough & Checklist](docs/WALKTHROUGH.md) · [v1 Failure Analysis](packages/evals/reports/v1-failure-analysis.md)
+- **Docs:** [Architecture](ARCHITECTURE.md) · [Walkthrough & Checklist](docs/WALKTHROUGH.md) · [v1 Failure Analysis](packages/evals/reports/v1-failure-analysis.md)
 - **Eval Reports:** [v1-baseline.json](packages/evals/reports/v1-baseline.json) · [v2-hardened.json](packages/evals/reports/v2-hardened.json)
 
 ---

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if ! command -v node >/dev/null 2>&1 && [ -s "$HOME/.nvm/nvm.sh" ]; then . "$HOME/.nvm/nvm.sh"; fi
 
 BASE_URL="${1:-https://twiggy-genie-g0a1.onrender.com}"
 BASE_URL="${BASE_URL%/}"
