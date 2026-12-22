@@ -205,3 +205,39 @@ export const userPreferences = pgTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.restaurantId, t.dishId] })],
 );
+
+export const groupOrders = pgTable("group_orders", {
+  token: text("token").primaryKey(),
+  ownerId: uuid("owner_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  restaurantId: text("restaurant_id").references(() => restaurants.id),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const groupMembers = pgTable("group_members", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  token: text("token")
+    .notNull()
+    .references(() => groupOrders.token, { onDelete: "cascade" }),
+  displayName: text("display_name").notNull(),
+  diet: dietEnum("diet").notNull(),
+  allergens: text("allergens").array().notNull().default([]),
+  joinedAt: timestamp("joined_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const groupItems = pgTable("group_items", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  token: text("token")
+    .notNull()
+    .references(() => groupOrders.token, { onDelete: "cascade" }),
+  memberId: uuid("member_id")
+    .notNull()
+    .references(() => groupMembers.id, { onDelete: "cascade" }),
+  dishId: text("dish_id")
+    .notNull()
+    .references(() => dishes.id),
+  qty: integer("qty").notNull(),
+  addedAt: timestamp("added_at", { withTimezone: true }).defaultNow().notNull(),
+});

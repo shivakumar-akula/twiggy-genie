@@ -79,6 +79,8 @@ const restaurantSummarySchema = z.object({
   close_time: z.string(),
   price_band: z.number(),
   description: z.string(),
+  injection_flags: z.array(z.string()).optional(),
+  injection_neutralized: z.boolean().optional(),
   eta_minutes: z.number().nullable(),
   min_price_inr: z.number().nullable(),
   matching_dish_count: z.number(),
@@ -97,6 +99,8 @@ const restaurantMenuHeaderSchema = z.object({
   close_time: z.string(),
   price_band: z.number(),
   description: z.string(),
+  injection_flags: z.array(z.string()).optional(),
+  injection_neutralized: z.boolean().optional(),
   eta_minutes: z.number().nullable(),
 });
 
@@ -206,12 +210,16 @@ export function createTwiggyMcpServer(db: DbClient, userId: string): McpServer {
         min_rating: z.number().min(0).max(5).optional(),
         max_eta_min: z.number().int().positive().optional(),
         spice_level: z.number().int().min(0).max(5).optional(),
-        limit: z.number().int().min(1).max(50).optional(),
+        city: z.string().optional(),
+        limit: z.number().int().min(1).max(120).optional(),
       },
       outputSchema: withErrorOutput({
         city: z.string(),
         restaurants: z.array(restaurantSummarySchema),
         hidden_for_safety: z.number(),
+        total_restaurants: z.number().optional(),
+        total_dishes: z.number().optional(),
+        city_count: z.number().optional(),
       }),
     },
     async (args) => {
@@ -241,6 +249,7 @@ export function createTwiggyMcpServer(db: DbClient, userId: string): McpServer {
         restaurant: restaurantMenuHeaderSchema,
         dishes: z.array(dishSchema),
         hidden_for_safety: z.number(),
+        total_dish_count: z.number().optional(),
       }),
     },
     async (args) => {

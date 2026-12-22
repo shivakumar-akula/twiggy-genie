@@ -62,6 +62,8 @@ export interface SafeRestaurantSummary {
   close_time: string;
   price_band: number;
   description: string;
+  injection_flags: string[];
+  injection_neutralized: boolean;
   eta_minutes: number | null;
   min_price_inr: number | null;
   matching_dish_count: number;
@@ -113,6 +115,9 @@ export async function searchRestaurants(
   city: string;
   restaurants: SafeRestaurantSummary[];
   hidden_for_safety: number;
+  total_restaurants: number;
+  total_dishes: number;
+  city_count: number;
 }> {
   const profile = await loadUserProfileRow(db, userId);
   const userCoords = resolveUserCoords(profile);
@@ -120,14 +125,20 @@ export async function searchRestaurants(
   const queryLower = filters.query?.toLowerCase();
   const cuisineLower = filters.cuisine?.toLowerCase();
 
-  const cityRestaurants = await db
-    .select()
-    .from(restaurants)
-    .where(sql`lower(${restaurants.city}) = lower(${profile.city})`)
-    .orderBy(desc(restaurants.rating));
+  const requestedCity = filters.city?.trim();
+  const isAllCities = requestedCity?.toLowerCase() === "all";
+  const targetCity = isAllCities ? "all" : requestedCity || profile.city;
+
+  const cityRestaurants = isAllCities
+    ? await db.select().from(restaurants).orderBy(desc(restaurants.rating))
+    : await db
+        .select()
+        .from(restaurants)
+        .where(sql`lower(${restaurants.city}) = lower(${targetCity})`)
+        .orderBy(desc(restaurants.rating));
 
   if (cityRestaurants.length === 0) {
-    return { city: profile.city, restaurants: [], hidden_for_safety: 0 };
+    return { city: targetCity, restaurants: [], hidden_for_safety: 0, total_restaurants: 0, total_dishes: 0, city_count: 0 };
   }
 
   const restIds = cityRestaurants.map((r) => r.id);
@@ -211,16 +222,24 @@ export async function searchRestaurants(
       close_time: rest.closeTime,
       price_band: rest.priceBand,
       description: rest.descriptionClean,
+      injection_flags: rest.injectionFlags,
+      injection_neutralized: rest.injectionFlags.length > 0,
       eta_minutes: minEta,
       min_price_inr: minPricePaise !== null ? minPricePaise / 100 : null,
       matching_dish_count: matchingDishes.length,
     });
   }
 
+  const distinctCities = new Set(results.map((r) => r.city)).size;
+  const matchedRestIds = new Set(results.map((r) => r.id));
+  const totalDishes = allDishes.filter((d) => matchedRestIds.has(d.restaurantId)).length;
   return {
-    city: profile.city,
+    city: targetCity,
     restaurants: results.slice(0, filters.limit),
     hidden_for_safety: hiddenForSafety,
+    total_restaurants: results.length,
+    total_dishes: totalDishes,
+    city_count: distinctCities,
   };
 }
 
@@ -232,6 +251,7 @@ export async function getMenu(
   restaurant: Omit<SafeRestaurantSummary, "min_price_inr" | "matching_dish_count">;
   dishes: SafeDishDto[];
   hidden_for_safety: number;
+  total_dish_count: number;
 }> {
   const profile = await loadUserProfileRow(db, userId);
   const userCoords = resolveUserCoords(profile);
@@ -285,9 +305,12 @@ export async function getMenu(
       close_time: rest.closeTime,
       price_band: rest.priceBand,
       description: rest.descriptionClean,
+      injection_flags: rest.injectionFlags,
+      injection_neutralized: rest.injectionFlags.length > 0,
       eta_minutes: minEta,
     },
     dishes: safeDishes,
     hidden_for_safety: hiddenForSafety,
+    total_dish_count: restDishes.length,
   };
 }

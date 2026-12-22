@@ -10,5 +10,6 @@ export * from "./services/auth.js";
 export * from "./services/catalog.js";
 export * from "./services/cart.js";
 export * from "./services/orders.js";
+export * from "./services/group.js";
 
 export const CORE_VERSION = "0.0.1";

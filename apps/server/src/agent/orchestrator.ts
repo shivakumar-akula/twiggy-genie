@@ -1,7 +1,7 @@
 import { GoogleGenAI, type Content, type FunctionDeclaration, type Part } from "@google/genai";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { agentRuns, getProfile, resolveGuardrailsMode, type DbClient } from "@twiggy/core";
+import { agentRuns, getProfile, resolveGuardrailsMode, withDbRetry, type DbClient } from "@twiggy/core";
 import {
   checkPlaceOrderGate,
   computeCostInr,
@@ -113,7 +113,7 @@ export async function runAgentTurn(input: RunAgentInput): Promise<void> {
   let activeOrderId: string | undefined;
   let latestCart: unknown = null;
 
-  const profile = await getProfile(input.db, input.userId);
+  const profile = await withDbRetry(() => getProfile(input.db, input.userId));
   const latestUserMessage =
     [...input.messages].reverse().find((m) => m.role === "user")?.content ?? "";
 
@@ -142,14 +142,14 @@ export async function runAgentTurn(input: RunAgentInput): Promise<void> {
       emitTextInChunks(reply, input.emit);
       const latencyMs = Date.now() - startedAt;
       const costInr = computeCostInr(0, 0);
-      await input.db.insert(agentRuns).values({
+      await withDbRetry(() => input.db.insert(agentRuns).values({
         userId: input.userId,
         trace: { steps: trace, clarified_prompt: true },
         latencyMs,
         tokensIn: 0,
         tokensOut: 0,
         costInr,
-      });
+      })).catch((e) => console.error("[agent] failed to persist run:", e?.message));
       input.emit({
         event: "done",
         data: {
@@ -328,14 +328,14 @@ export async function runAgentTurn(input: RunAgentInput): Promise<void> {
     const latencyMs = Date.now() - startedAt;
     const costInr = computeCostInr(tokensIn, tokensOut);
 
-    await input.db.insert(agentRuns).values({
+    await withDbRetry(() => input.db.insert(agentRuns).values({
       userId: input.userId,
       trace: { steps: trace },
       latencyMs,
       tokensIn,
       tokensOut,
       costInr,
-    });
+    })).catch((e) => console.error("[agent] failed to persist run:", e?.message));
 
     input.emit({
       event: "done",

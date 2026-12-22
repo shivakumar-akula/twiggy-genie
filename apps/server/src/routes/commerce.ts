@@ -12,6 +12,7 @@ import {
   placeOrder,
   previewOrder,
   searchRestaurants,
+  setCartItemQty,
   trackOrder,
   viewCart,
   type DbClient,
@@ -54,12 +55,13 @@ export async function registerCommerceRoutes(
     const filters = SearchRestaurantsInputSchema.parse({
       query: typeof q.query === "string" && q.query.trim() ? q.query : undefined,
       cuisine: typeof q.cuisine === "string" && q.cuisine.trim() ? q.cuisine : undefined,
+      city: typeof q.city === "string" && q.city.trim() ? q.city : undefined,
       veg_only: parseOptionalBoolean(q.veg_only),
       max_price: parseOptionalNumber(q.max_price),
       min_rating: parseOptionalNumber(q.min_rating),
       max_eta_min: parseOptionalNumber(q.max_eta_min),
       spice_level: parseOptionalNumber(q.spice_level),
-      limit: parseOptionalNumber(q.limit) ?? 10,
+      limit: parseOptionalNumber(q.limit) ?? 50,
     });
     return searchRestaurants(resolveDb(), req.authUserId!, filters);
   });
@@ -78,6 +80,18 @@ export async function registerCommerceRoutes(
   app.post("/api/cart/items", { preHandler: requireAuth }, async (req) => {
     const input = AddToCartInputSchema.parse(req.body);
     return addToCart(resolveDb(), req.authUserId!, input);
+  });
+
+  app.put("/api/cart/items", { preHandler: requireAuth }, async (req) => {
+    const body = (req.body ?? {}) as { restaurant_id?: string; dish_id?: string; qty?: number };
+    if (typeof body.restaurant_id !== "string" || typeof body.dish_id !== "string" || typeof body.qty !== "number" || !Number.isInteger(body.qty)) {
+      throw new (await import("@twiggy/core")).TwiggyError("INVALID_INPUT", "Invalid cart item update payload", 400);
+    }
+    return setCartItemQty(resolveDb(), req.authUserId!, {
+      restaurant_id: body.restaurant_id,
+      dish_id: body.dish_id,
+      qty: body.qty,
+    });
   });
 
   app.get("/api/cart", { preHandler: requireAuth }, async (req) => {

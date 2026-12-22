@@ -10,7 +10,7 @@ import {
   type SignupRequest,
   type UpdateProfileRequest,
 } from "@twiggy/shared";
-import { apiTokens, profiles, users, type DbClient } from "../db/index.js";
+import { apiTokens, profiles, users, withDbRetry, type DbClient } from "../db/index.js";
 
 const EVAL_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const WEB_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -182,11 +182,13 @@ export async function authenticateBearerToken(
 
   const tokenHash = hashToken(rawToken);
   const now = new Date();
-  const [row] = await db
-    .select({ userId: apiTokens.userId, kind: apiTokens.kind })
-    .from(apiTokens)
-    .where(and(eq(apiTokens.tokenHash, tokenHash), gt(apiTokens.expiresAt, now)))
-    .limit(1);
+  const [row] = await withDbRetry(() =>
+    db
+      .select({ userId: apiTokens.userId, kind: apiTokens.kind })
+      .from(apiTokens)
+      .where(and(eq(apiTokens.tokenHash, tokenHash), gt(apiTokens.expiresAt, now)))
+      .limit(1),
+  );
 
   if (!row) {
     throw new TwiggyError("UNAUTHORIZED", "Invalid or expired token", 401);
@@ -196,7 +198,7 @@ export async function authenticateBearerToken(
 }
 
 export async function getProfile(db: DbClient, userId: string): Promise<Profile> {
-  const [row] = await db.select().from(profiles).where(eq(profiles.userId, userId)).limit(1);
+  const [row] = await withDbRetry(() => db.select().from(profiles).where(eq(profiles.userId, userId)).limit(1));
   if (!row) throw new TwiggyError("NOT_FOUND", "Profile not found", 404);
   return toProfileDto(row);
 }

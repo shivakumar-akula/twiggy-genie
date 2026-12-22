@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { getDb, TwiggyError, type DbClient } from "@twiggy/core";
+import { getDb, isTransientDbError, TwiggyError, type DbClient } from "@twiggy/core";
 import { runAgentTurn, type AgentEvent } from "../agent/orchestrator.js";
 import { createRequireAuth } from "./auth.js";
 
@@ -62,9 +62,15 @@ export async function registerAgentRoutes(
         emit: (evt) => writeSse(reply.raw, evt),
       });
     } catch (err) {
-      const code = err instanceof TwiggyError ? err.code : undefined;
-      const message = err instanceof Error ? err.message : "Agent execution failed";
-      writeSse(reply.raw, { event: "error", data: { message, ...(code ? { code } : {}) } });
+      req.log.error({ err: err instanceof Error ? err.message.replace(/scrypt\$\S+/g, "scrypt$[redacted]") : err }, "agent chat failed");
+      const code = err instanceof TwiggyError ? err.code : isTransientDbError(err) ? "SERVICE_UNAVAILABLE" : "INTERNAL_ERROR";
+      const message =
+        err instanceof TwiggyError
+          ? err.message
+          : isTransientDbError(err)
+            ? "Database temporarily unavailable. Please retry in a moment."
+            : "Something went wrong while running Genie. Please retry.";
+      writeSse(reply.raw, { event: "error", data: { message, code } });
     } finally {
       reply.raw.end();
     }

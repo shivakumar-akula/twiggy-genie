@@ -2,12 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import fastifyStatic from "@fastify/static";
 import Fastify from "fastify";
-import { resolveGuardrailsMode, TwiggyError, type DbClient } from "@twiggy/core";
+import { isTransientDbError, resolveGuardrailsMode, TwiggyError, type DbClient } from "@twiggy/core";
 import { ZodError, type HealthResponse } from "@twiggy/shared";
 import { registerMcpRoute } from "./mcp/route.js";
 import { registerAgentRoutes } from "./routes/agent.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerCommerceRoutes } from "./routes/commerce.js";
+import { registerGroupRoutes } from "./routes/group.js";
 
 export interface BuildServerOptions {
   db?: DbClient;
@@ -41,6 +42,12 @@ function isApiPath(urlPath: string): boolean {
   );
 }
 
+function isSensitiveOrInternalMessage(msg: string): boolean {
+  return /failed query:|select |insert into|update |delete from|scrypt\$|password_hash|postgres:\/\//i.test(
+    msg,
+  );
+}
+
 export function buildServer(options: BuildServerOptions = {}) {
   resolveGuardrailsMode();
 
@@ -52,6 +59,11 @@ export function buildServer(options: BuildServerOptions = {}) {
         code: error.code,
         message: error.message,
         ...(error.details ? { details: error.details } : {}),
+        error: {
+          code: error.code,
+          message: error.message,
+          ...(error.details ? { details: error.details } : {}),
+        },
       });
     }
     if (error instanceof ZodError) {
@@ -59,14 +71,42 @@ export function buildServer(options: BuildServerOptions = {}) {
         code: "INVALID_INPUT",
         message: "Request validation failed",
         details: { issues: error.issues },
+        error: {
+          code: "INVALID_INPUT",
+          message: "Request validation failed",
+        },
       });
     }
-    const err = error as { statusCode?: number; message?: string };
+
+    const err = error as { statusCode?: number; message?: string; cause?: { message?: string; code?: string } };
+    const safeCause = err.cause?.code ?? err.cause?.message ?? err.message ?? "Internal error";
+    // Log summary server-side without dumping full SQL params / password hashes
+    console.error("[server] request error:", String(safeCause).replace(/scrypt\$\S+/g, "scrypt$[redacted]").slice(0, 240));
+
+    if (isTransientDbError(error)) {
+      return reply.code(503).send({
+        code: "SERVICE_UNAVAILABLE",
+        message: "Database temporarily unavailable. Please retry in a moment.",
+        error: {
+          code: "SERVICE_UNAVAILABLE",
+          message: "Database temporarily unavailable. Please retry in a moment.",
+        },
+      });
+    }
+
     const status =
       err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
+    const rawMsg = err.message ?? "Internal server error";
+    const safeMessage =
+      status >= 500 || isSensitiveOrInternalMessage(rawMsg)
+        ? "An unexpected server error occurred. Please try again."
+        : rawMsg;
+    const code = status === 401 ? "UNAUTHORIZED" : status >= 500 ? "INTERNAL_ERROR" : "INVALID_INPUT";
+
     return reply.code(status).send({
-      code: status === 401 ? "UNAUTHORIZED" : "INVALID_INPUT",
-      message: err.message ?? "Internal server error",
+      code,
+      message: safeMessage,
+      error: { code, message: safeMessage },
     });
   });
 
@@ -80,6 +120,7 @@ export function buildServer(options: BuildServerOptions = {}) {
   app.register(async (instance) => {
     await registerAuthRoutes(instance, { db: options.db });
     await registerCommerceRoutes(instance, { db: options.db });
+    await registerGroupRoutes(instance, { db: options.db });
     await registerMcpRoute(instance, { db: options.db });
     await registerAgentRoutes(instance, { db: options.db, mcpUrl: options.mcpUrl });
   });
@@ -98,6 +139,10 @@ export function buildServer(options: BuildServerOptions = {}) {
       return reply.code(404).send({
         code: "NOT_FOUND",
         message: `Route ${req.method} ${req.url} not found`,
+        error: {
+          code: "NOT_FOUND",
+          message: `Route ${req.method} ${req.url} not found`,
+        },
       });
     });
   } else {
@@ -105,6 +150,10 @@ export function buildServer(options: BuildServerOptions = {}) {
       return reply.code(404).send({
         code: "NOT_FOUND",
         message: `Route ${req.method} ${req.url} not found`,
+        error: {
+          code: "NOT_FOUND",
+          message: `Route ${req.method} ${req.url} not found`,
+        },
       });
     });
   }

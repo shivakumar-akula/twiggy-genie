@@ -89,12 +89,13 @@ export type UpdateProfileRequest = z.infer<typeof UpdateProfileRequestSchema>;
 export const SearchRestaurantsInputSchema = z.object({
   query: z.string().trim().min(1).optional(),
   cuisine: z.string().trim().min(1).optional(),
+  city: z.string().trim().min(1).optional(),
   veg_only: z.boolean().optional(),
   max_price: z.number().positive().optional(),
   min_rating: z.number().min(0).max(5).optional(),
   max_eta_min: z.number().int().positive().optional(),
   spice_level: z.number().int().min(0).max(5).optional(),
-  limit: z.number().int().min(1).max(50).default(10),
+  limit: z.number().int().min(1).max(120).default(50),
 });
 export type SearchRestaurantsInput = z.infer<typeof SearchRestaurantsInputSchema>;
 
@@ -122,5 +123,19 @@ export const PlaceOrderInputSchema = z.object({
   acknowledge_high_value: z.boolean().optional(),
 });
 export type PlaceOrderInput = z.infer<typeof PlaceOrderInputSchema>;
+
+export const JoinGroupInputSchema = z.object({
+  display_name: z.string().trim().min(1).max(60),
+  diet: DietSchema,
+  allergens: z.array(z.string().trim().min(1)).default([]),
+});
+export type JoinGroupInput = z.infer<typeof JoinGroupInputSchema>;
+
+export const AddGroupItemInputSchema = z.object({
+  member_id: z.string().uuid(),
+  dish_id: z.string().trim().min(1),
+  qty: z.number().int().min(1).max(20).default(1),
+});
+export type AddGroupItemInput = z.infer<typeof AddGroupItemInputSchema>;
 
 export { ZodError } from "zod";

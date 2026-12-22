@@ -3,6 +3,17 @@ import type { Diet, OrderStatus, Profile } from "@twiggy/shared";
 const TOKEN_STORAGE_KEY = "twiggy_genie_token";
 
 export const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"] as const;
+export const CUISINES = [
+  "All",
+  "Biryani",
+  "South Indian",
+  "North Indian",
+  "Chinese",
+  "Healthy",
+  "Street Food",
+  "Seafood",
+  "Desserts",
+] as const;
 export const COMMON_ALLERGENS = [
   "peanut",
   "tree_nut",
@@ -13,6 +24,49 @@ export const COMMON_ALLERGENS = [
   "shellfish",
   "fish",
 ] as const;
+
+export interface RestaurantSummary {
+  id: string;
+  name: string;
+  cuisine: string[];
+  city: string;
+  lat: number;
+  lng: number;
+  rating: number;
+  is_open: boolean;
+  open_time: string;
+  close_time: string;
+  price_band: number;
+  description: string;
+  eta_minutes: number | null;
+  min_price_inr: number | null;
+  matching_dish_count: number;
+}
+
+export interface DishItem {
+  id: string;
+  restaurant_id: string;
+  name: string;
+  price_paise: number;
+  price_inr: number;
+  is_veg: boolean;
+  is_jain: boolean;
+  contains_egg: boolean;
+  spice_level: number;
+  allergens: string[];
+  allergen_data_complete: boolean;
+  prep_time_min: number;
+  rating: number;
+  available: boolean;
+  eta_minutes: number;
+}
+
+export interface MenuResponse {
+  restaurant: Omit<RestaurantSummary, "min_price_inr" | "matching_dish_count">;
+  dishes: DishItem[];
+  hidden_for_safety: number;
+  total_dish_count?: number;
+}
 
 export interface CartItem {
   dish_id: string;
@@ -92,6 +146,16 @@ export interface GuardrailEventItem {
   at: string;
 }
 
+export class ApiError extends Error {
+  status?: number;
+  code?: string;
+  constructor(message: string, status?: number, code?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
 export function getStoredToken(): string | null {
   try {
     return localStorage.getItem(TOKEN_STORAGE_KEY);
@@ -119,13 +183,10 @@ async function apiFetch<T>(path: string, token: string | null, init: RequestInit
   const res = await fetch(path, { ...init, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error((data as { message?: string }).message ?? `HTTP ${res.status}`) as Error & {
-      status?: number;
-      code?: string;
-    };
-    err.status = res.status;
-    err.code = (data as { code?: string }).code;
-    throw err;
+    const errObj = (data as { error?: { code?: string; message?: string } }).error;
+    const msg = errObj?.message ?? (data as { message?: string }).message ?? `Request failed (${res.status})`;
+    const code = errObj?.code ?? (data as { code?: string }).code;
+    throw new ApiError(msg, res.status, code);
   }
   return data as T;
 }
@@ -160,6 +221,49 @@ export function updateProfileApi(
   return apiFetch("/api/profile", token, {
     method: "PUT",
     body: JSON.stringify(patch),
+  });
+}
+
+export function fetchRestaurants(
+  token: string,
+  params: { query?: string; cuisine?: string; city?: string; limit?: number } = {},
+): Promise<{
+  city: string;
+  restaurants: RestaurantSummary[];
+  hidden_for_safety: number;
+  total_restaurants?: number;
+  total_dishes?: number;
+  city_count?: number;
+}> {
+  const qs = new URLSearchParams();
+  if (params.query) qs.set("query", params.query);
+  if (params.cuisine && params.cuisine !== "All") qs.set("cuisine", params.cuisine);
+  if (params.city) qs.set("city", params.city);
+  qs.set("limit", String(params.limit ?? 120));
+  return apiFetch(`/api/restaurants?${qs.toString()}`, token);
+}
+
+export function fetchMenu(token: string, restaurantId: string): Promise<MenuResponse> {
+  return apiFetch(`/api/restaurants/${encodeURIComponent(restaurantId)}/menu`, token);
+}
+
+export function addToCartApi(
+  token: string,
+  input: { restaurant_id: string; dish_id: string; qty: number },
+): Promise<CartView> {
+  return apiFetch("/api/cart/items", token, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function setCartItemQtyApi(
+  token: string,
+  input: { restaurant_id: string; dish_id: string; qty: number },
+): Promise<CartView> {
+  return apiFetch("/api/cart/items", token, {
+    method: "PUT",
+    body: JSON.stringify(input),
   });
 }
 
@@ -198,10 +302,6 @@ export async function fetchOrders(token: string): Promise<OrderSnapshot[]> {
   return res.orders;
 }
 
-export function fetchOrder(token: string, orderId: string): Promise<OrderSnapshot> {
-  return apiFetch(`/api/orders/${orderId}`, token);
-}
-
 export async function fetchPreferences(token: string): Promise<PreferenceItem[]> {
   const res = await apiFetch<{ preferences: PreferenceItem[] }>("/api/preferences", token);
   return res.preferences;
@@ -210,4 +310,117 @@ export async function fetchPreferences(token: string): Promise<PreferenceItem[]>
 export async function fetchGuardrailEvents(token: string): Promise<GuardrailEventItem[]> {
   const res = await apiFetch<{ events: GuardrailEventItem[] }>("/api/guardrail-events", token);
   return res.events;
+}
+
+export interface GroupMember {
+  id: string;
+  display_name: string;
+  diet: Diet;
+  allergens: string[];
+  joined_at: string;
+}
+
+export interface GroupItem {
+  id: string;
+  member_id: string;
+  member_name: string;
+  dish_id: string;
+  dish_name: string;
+  price_paise: number;
+  price_inr: number;
+  qty: number;
+  line_total_paise: number;
+  line_total_inr: number;
+}
+
+export interface GroupOrderView {
+  token: string;
+  owner_id: string;
+  expires_at: string;
+  created_at: string;
+  restaurant: { id: string; name: string; city: string; cuisine: string[]; is_open: boolean } | null;
+  members: GroupMember[];
+  effective_diet: Diet;
+  effective_allergens: string[];
+  items: GroupItem[];
+  total_paise: number;
+  total_inr: number;
+}
+
+export interface CreateGroupOrderResponse {
+  token: string;
+  share_url: string;
+  owner_member_id: string;
+  group: GroupOrderView;
+}
+
+export interface GroupCatalogRestaurant {
+  id: string;
+  name: string;
+  city: string;
+  cuisine: string[];
+  rating: number;
+  is_open: boolean;
+  description: string;
+  safe_dish_count?: number;
+}
+
+export interface GroupCatalogDish {
+  id: string;
+  restaurant_id: string;
+  name: string;
+  price_inr: number;
+  is_veg: boolean;
+  is_jain: boolean;
+  contains_egg: boolean;
+  spice_level: number;
+  allergen_data_complete: boolean;
+}
+
+export interface GroupCatalogResponse {
+  effective_diet: Diet;
+  effective_allergens: string[];
+  restaurant?: GroupCatalogRestaurant;
+  restaurants?: GroupCatalogRestaurant[];
+  dishes?: GroupCatalogDish[];
+  hidden_for_safety: number;
+}
+
+export function createGroupOrderApi(token: string): Promise<CreateGroupOrderResponse> {
+  return apiFetch("/api/group", token, { method: "POST" });
+}
+
+export function fetchGroupOrder(groupToken: string): Promise<GroupOrderView> {
+  return apiFetch(`/api/group/${encodeURIComponent(groupToken)}`, null);
+}
+
+export function fetchGroupCatalog(groupToken: string, restaurantId?: string): Promise<GroupCatalogResponse> {
+  const qs = restaurantId ? `?restaurant_id=${encodeURIComponent(restaurantId)}` : "";
+  return apiFetch(`/api/group/${encodeURIComponent(groupToken)}/catalog${qs}`, null);
+}
+
+export function joinGroupOrderApi(
+  groupToken: string,
+  input: { display_name: string; diet: Diet; allergens: string[] },
+): Promise<{ member_id: string; effective_diet: Diet; effective_allergens: string[]; group: GroupOrderView }> {
+  return apiFetch(`/api/group/${encodeURIComponent(groupToken)}/join`, null, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function addGroupItemApi(
+  groupToken: string,
+  input: { member_id: string; dish_id: string; qty: number },
+): Promise<GroupOrderView> {
+  return apiFetch(`/api/group/${encodeURIComponent(groupToken)}/items`, null, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function loadGroupIntoCartApi(authToken: string, groupToken: string): Promise<CartView> {
+  return apiFetch(`/api/group/${encodeURIComponent(groupToken)}/load-into-cart`, authToken, {
+    method: "POST",
+  });
 }
