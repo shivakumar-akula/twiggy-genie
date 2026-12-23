@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock, MapPin, Minus, Plus, ShieldCheck, ShoppingBag, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, History, MapPin, Minus, Plus, ShieldCheck, ShoppingBag, Trash2, XCircle } from "lucide-react";
 import type { CartView, OrderSnapshot, PreviewOrderResponse } from "../../lib/api";
 
 const ORDER_STAGES = [
@@ -10,10 +10,25 @@ const ORDER_STAGES = [
   { key: "DELIVERED", label: "Delivered" },
 ] as const;
 
+function statusBadgeClass(status: string): string {
+  if (status === "CANCELLED") return "border-rose-200 bg-rose-50 text-rose-700";
+  if (status === "DELIVERED") return "border-emerald-200 bg-emerald-50 text-emerald-700";
+  return "border-sky-200 bg-sky-50 text-sky-700";
+}
+
+function formatPlacedAt(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  } catch {
+    return iso;
+  }
+}
+
 interface CartPanelProps {
   cart: CartView | null;
   preview: PreviewOrderResponse | null;
   activeOrder: OrderSnapshot | null;
+  orders: OrderSnapshot[];
   deliveryAddress: string;
   actionBusy: boolean;
   onSetQty: (restaurantId: string, dishId: string, qty: number) => void;
@@ -21,9 +36,10 @@ interface CartPanelProps {
   onPreview: () => void;
   onPlace: (confirmationId: string, ackHighValue: boolean) => void;
   onCancelOrder: (orderId: string) => void;
+  onSelectOrder: (orderId: string) => void;
 }
 
-export function CartPanel({ cart, preview, activeOrder, deliveryAddress, actionBusy, onSetQty, onClearCart, onPreview, onPlace, onCancelOrder }: CartPanelProps) {
+export function CartPanel({ cart, preview, activeOrder, orders, deliveryAddress, actionBusy, onSetQty, onClearCart, onPreview, onPlace, onCancelOrder, onSelectOrder }: CartPanelProps) {
   const [highValueAck, setHighValueAck] = useState(false);
   const hasItems = Boolean(cart && cart.items.length > 0 && cart.restaurant);
   const currentStageIdx = activeOrder && activeOrder.status !== "CANCELLED" ? ORDER_STAGES.findIndex((s) => s.key === activeOrder.status) : -1;
@@ -162,6 +178,50 @@ export function CartPanel({ cart, preview, activeOrder, deliveryAddress, actionB
             {activeOrder.can_cancel && (
               <button type="button" disabled={actionBusy} onClick={() => onCancelOrder(activeOrder.id)} className="w-full rounded-xl border border-rose-200 bg-rose-50 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50">Cancel Order</button>
             )}
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
+        <div className="mb-3 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <History className="h-4 w-4 text-[#FC8019]" />
+            <h3 className="text-sm font-bold text-[#1A1D23]">Order History</h3>
+          </div>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 tabular-nums">{orders.length}</span>
+        </div>
+        {orders.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-slate-200 py-5 text-center text-xs text-slate-400">No past orders yet.</p>
+        ) : (
+          <div className="space-y-2">
+            {orders.map((ord) => {
+              const isSelected = activeOrder?.id === ord.id;
+              const itemSummary = ord.items && ord.items.length > 0
+                ? ord.items.map((i) => `${i.qty}× ${i.name}`).join(", ")
+                : "View items";
+              return (
+                <button
+                  key={ord.id}
+                  type="button"
+                  onClick={() => onSelectOrder(ord.id)}
+                  className={`w-full rounded-xl border p-3 text-left transition ${isSelected ? "border-[#FC8019] bg-[#FFF4EB]/60" : "border-slate-200 bg-white hover:border-slate-300"}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-bold text-[#1A1D23]">
+                      {ord.restaurant_name || ord.restaurant_id} <span className="font-mono font-normal text-slate-400">#{ord.id.slice(0, 8)}</span>
+                    </span>
+                    <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-bold ${statusBadgeClass(ord.status)}`}>
+                      {ord.status.replaceAll("_", " ")}
+                    </span>
+                  </div>
+                  <p className="mt-1 truncate text-[11px] text-slate-600">{itemSummary}</p>
+                  <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-400 tabular-nums">
+                    <span>{formatPlacedAt(ord.placed_at)}</span>
+                    <span className="font-bold text-[#1A1D23]">₹{ord.total_inr.toFixed(0)}</span>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         )}
       </div>

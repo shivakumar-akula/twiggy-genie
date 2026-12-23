@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import {
   TwiggyError,
   type Diet,
@@ -372,11 +372,36 @@ export async function listOrders(db: DbClient, userId: string) {
       .where(eq(orders.userId, userId))
       .orderBy(desc(orders.placedAt));
 
+    if (rows.length === 0) return [];
+
+    const orderIds = rows.map((r) => r.id);
+    const restIds = [...new Set(rows.map((r) => r.restaurantId))];
+
+    const [restRows, itemRows] = await Promise.all([
+      tx.select({ id: restaurants.id, name: restaurants.name }).from(restaurants).where(inArray(restaurants.id, restIds)),
+      tx.select().from(orderItems).where(inArray(orderItems.orderId, orderIds)),
+    ]);
+
+    const restNameById = new Map(restRows.map((r) => [r.id, r.name]));
+    const itemsByOrderId = new Map<string, Array<{ dish_id: string; name: string; price_paise: number; price_inr: number; qty: number }>>();
+    for (const item of itemRows) {
+      const arr = itemsByOrderId.get(item.orderId) ?? [];
+      arr.push({
+        dish_id: item.dishId,
+        name: item.nameSnapshot,
+        price_paise: item.priceSnapshot,
+        price_inr: item.priceSnapshot / 100,
+        qty: item.qty,
+      });
+      itemsByOrderId.set(item.orderId, arr);
+    }
+
     return rows.map((row) => {
       const status = computeOrderStatus(row.placedAt, row.cancelledAt, now);
       return {
         id: row.id,
         restaurant_id: row.restaurantId,
+        restaurant_name: restNameById.get(row.restaurantId) ?? row.restaurantId,
         total_paise: row.totalPaise,
         total_inr: row.totalPaise / 100,
         status,
@@ -386,6 +411,7 @@ export async function listOrders(db: DbClient, userId: string) {
         eta_minutes: row.etaMinutes,
         high_value_acked: row.highValueAcked,
         cancelled_at: row.cancelledAt ? row.cancelledAt.toISOString() : null,
+        items: itemsByOrderId.get(row.id) ?? [],
       };
     });
   });

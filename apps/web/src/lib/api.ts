@@ -108,6 +108,7 @@ export interface PreviewOrderResponse {
 export interface OrderSnapshot {
   id: string;
   restaurant_id: string;
+  restaurant_name?: string;
   total_paise: number;
   total_inr: number;
   status: OrderStatus;
@@ -172,6 +173,14 @@ export function setStoredToken(token: string): void {
   }
 }
 
+export function clearStoredToken(): void {
+  try {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 async function apiFetch<T>(path: string, token: string | null, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     ...(init.body ? { "Content-Type": "application/json" } : {}),
@@ -189,6 +198,36 @@ async function apiFetch<T>(path: string, token: string | null, init: RequestInit
     throw new ApiError(msg, res.status, code);
   }
   return data as T;
+}
+
+export async function signupApi(input: {
+  email: string;
+  password: string;
+  name: string;
+  city: string;
+  diet: Diet;
+  allergens: string[];
+  address: string;
+  default_budget?: number | null;
+}): Promise<{ token: string; user_id: string; profile: Profile }> {
+  return apiFetch("/api/auth/signup", null, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function loginApi(input: {
+  email: string;
+  password: string;
+}): Promise<{ token: string; user_id: string; profile: Profile }> {
+  return apiFetch("/api/auth/login", null, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchOrder(token: string, orderId: string): Promise<OrderSnapshot> {
+  return apiFetch(`/api/orders/${encodeURIComponent(orderId)}`, token);
 }
 
 export async function mintEvalToken(input: {

@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Activity, AlertCircle, MessageSquare, Plug, RefreshCw, ShieldAlert, ShoppingBag, SlidersHorizontal, Sparkles, Users, UtensilsCrossed, X } from "lucide-react";
+import { Activity, AlertCircle, LogOut, MessageSquare, Plug, RefreshCw, ShieldAlert, ShoppingBag, SlidersHorizontal, Sparkles, Users, UtensilsCrossed, X } from "lucide-react";
 import type { Diet, Profile } from "@twiggy/shared";
 import {
   addToCartApi, ApiError, cancelOrderApi, CITIES, clearCartApi, COMMON_ALLERGENS,
-  fetchCart, fetchGuardrailEvents, fetchOrders, fetchPreferences, fetchProfile,
-  getStoredToken, mintEvalToken, placeOrderApi, previewOrderApi, setCartItemQtyApi,
+  clearStoredToken, fetchCart, fetchGuardrailEvents, fetchOrder, fetchOrders, fetchPreferences, fetchProfile,
+  getStoredToken, placeOrderApi, previewOrderApi, setCartItemQtyApi,
   setStoredToken, updateProfileApi,
   type CartView, type GuardrailEventItem, type OrderSnapshot, type PreferenceItem, type PreviewOrderResponse,
 } from "../../lib/api";
 import { getGuardrailBadge } from "../../lib/badges";
 import { openOrderStream, streamAgentChat, type TraceEntry } from "../../lib/sse";
+import { AuthScreen } from "../AuthScreen";
 import { BrowsePanel } from "../BrowsePanel/BrowsePanel";
 import { CartPanel } from "../CartPanel/CartPanel";
 import { Chat, type ChatEntry, type ChatToolChip } from "../Chat/Chat";
@@ -38,6 +39,7 @@ export function Cockpit() {
   const [actionBusy, setActionBusy] = useState(false);
   const [cart, setCart] = useState<CartView | null>(null);
   const [preview, setPreview] = useState<PreviewOrderResponse | null>(null);
+  const [orders, setOrders] = useState<OrderSnapshot[]>([]);
   const [activeOrder, setActiveOrder] = useState<OrderSnapshot | null>(null);
   const [preferences, setPreferences] = useState<PreferenceItem[]>([]);
   const [guardrailEvents, setGuardrailEvents] = useState<GuardrailEventItem[]>([]);
@@ -68,8 +70,8 @@ export function Cockpit() {
 
   const refreshSideData = useCallback(async (tok: string) => {
     try {
-      const [c, p, g] = await Promise.all([fetchCart(tok), fetchPreferences(tok), fetchGuardrailEvents(tok)]);
-      setCart(c); setPreferences(p); setGuardrailEvents(g);
+      const [c, p, g, ords] = await Promise.all([fetchCart(tok), fetchPreferences(tok), fetchGuardrailEvents(tok), fetchOrders(tok)]);
+      setCart(c); setPreferences(p); setGuardrailEvents(g); setOrders(ords);
     } catch { /* ignore */ }
   }, []);
 
@@ -88,22 +90,56 @@ export function Cockpit() {
         try {
           const p = await fetchProfile(stored);
           setToken(stored); setProfile(p); syncDraftFromProfile(p);
-          await refreshSideData(stored);
-          const orders = await fetchOrders(stored);
-          if (orders[0]) setActiveOrder(orders[0]);
-          setBootLoading(false);
+          const [c, pref, g, ords] = await Promise.all([fetchCart(stored), fetchPreferences(stored), fetchGuardrailEvents(stored), fetchOrders(stored)]);
+          setCart(c); setPreferences(pref); setGuardrailEvents(g); setOrders(ords);
+          if (ords[0]) setActiveOrder(ords[0]);
           return;
-        } catch { /* stale token — mint fresh */ }
+        } catch {
+          clearStoredToken();
+          setToken(null); setProfile(null);
+        }
       }
-      const minted = await mintEvalToken({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500, address: "Indiranagar, Bengaluru" });
-      setStoredToken(minted.token); setToken(minted.token); setProfile(minted.profile); syncDraftFromProfile(minted.profile);
-      await refreshSideData(minted.token);
     } catch (err) {
       setBootError(err instanceof Error ? err.message : "Unable to connect to Twiggy Genie server. Please retry.");
     } finally {
       setBootLoading(false);
     }
-  }, [refreshSideData]);
+  }, []);
+
+  const handleAuthenticated = async (session: { token: string; user_id: string; profile: Profile }) => {
+    setStoredToken(session.token);
+    setBootError(null);
+    setToken(session.token);
+    setProfile(session.profile);
+    syncDraftFromProfile(session.profile);
+    setMessages([]); setTraces([]); setPreview(null); setActiveOrder(null); setOrders([]); setCart(null);
+    setProfileRefreshKey((k) => k + 1);
+    try {
+      const [c, pref, g, ords] = await Promise.all([fetchCart(session.token), fetchPreferences(session.token), fetchGuardrailEvents(session.token), fetchOrders(session.token)]);
+      setCart(c); setPreferences(pref); setGuardrailEvents(g); setOrders(ords);
+      if (ords[0]) setActiveOrder(ords[0]);
+    } catch { /* ignore initial load glitch */ }
+  };
+
+  const handleLogout = () => {
+    streamCloseRef.current?.();
+    streamCloseRef.current = null;
+    clearStoredToken();
+    setToken(null); setProfile(null); setProfileOpen(false); setConnectOpen(false); setGroupOpen(false);
+    setMessages([]); setTraces([]); setCart(null); setPreview(null);
+    setOrders([]); setActiveOrder(null); setPreferences([]); setGuardrailEvents([]);
+    lastOrderStatusRef.current = null;
+  };
+
+  const handleSelectOrder = async (orderId: string) => {
+    if (!token) return;
+    const found = orders.find((o) => o.id === orderId);
+    if (found) setActiveOrder(found);
+    try {
+      const full = await fetchOrder(token, orderId);
+      setActiveOrder(full);
+    } catch { /* keep summary snapshot */ }
+  };
 
   useEffect(() => { void boot(); }, [boot]);
 
@@ -115,6 +151,7 @@ export function Cockpit() {
     streamCloseRef.current?.();
     const close = openOrderStream(token, activeOrderId, (snapshot) => {
       setActiveOrder(snapshot);
+      setOrders((prev) => prev.map((o) => (o.id === snapshot.id ? { ...o, status: snapshot.status, can_cancel: snapshot.can_cancel, cancelled_at: snapshot.cancelled_at } : o)));
       const key = `${snapshot.id}:${snapshot.status}`;
       if (lastOrderStatusRef.current !== key) {
         lastOrderStatusRef.current = key;
@@ -219,7 +256,7 @@ export function Cockpit() {
           if (payload.cart) setCart(payload.cart);
           setPreview(null);
           if (payload.active_order_id) {
-            void fetchOrders(token).then((orders) => { const f = orders.find((o) => o.id === payload.active_order_id) ?? orders[0]; if (f) setActiveOrder(f); });
+            void fetchOrders(token).then((ords) => { setOrders(ords); const f = ords.find((o) => o.id === payload.active_order_id) ?? ords[0]; if (f) setActiveOrder(f); });
             setRightTab("cart");
           }
           void refreshSideData(token);
@@ -235,7 +272,7 @@ export function Cockpit() {
     if (!token) return; setActionBusy(true);
     try {
       const order = await placeOrderApi(token, confirmationId, ack);
-      setPreview(null); setActiveOrder(order); lastOrderStatusRef.current = `${order.id}:${order.status}`;
+      setPreview(null); setActiveOrder(order); setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]); lastOrderStatusRef.current = `${order.id}:${order.status}`;
       setMessages((prev) => [...prev, { id: `ord-${Date.now()}`, role: "system", content: `Order #${order.id.slice(0, 8)} placed (₹${order.total_inr.toFixed(0)} • ETA ${order.eta_minutes}m)` }]);
       pushToast({ kind: "success", title: "Order placed", message: `Tracking #${order.id.slice(0, 8)} live via SSE` });
       await refreshSideData(token);
@@ -244,12 +281,16 @@ export function Cockpit() {
   };
   const handleCancelOrder = async (orderId: string) => {
     if (!token) return; setActionBusy(true);
-    try { setActiveOrder(await cancelOrderApi(token, orderId)); pushToast({ kind: "warn", title: "Order cancelled", message: `#${orderId.slice(0, 8)} cancelled` }); await refreshSideData(token); }
+    try { const cancelled = await cancelOrderApi(token, orderId); setActiveOrder(cancelled); setOrders((prev) => prev.map((o) => (o.id === cancelled.id ? { ...o, ...cancelled } : o))); pushToast({ kind: "warn", title: "Order cancelled", message: `#${orderId.slice(0, 8)} cancelled` }); await refreshSideData(token); }
     catch (e) { handleGuardrailError(e, "Cannot cancel"); await refreshSideData(token); }
     finally { setActionBusy(false); }
   };
 
   const cartItemCount = cart?.items.reduce((sum, i) => sum + i.qty, 0) ?? 0;
+
+  if (!bootLoading && (!token || !profile)) {
+    return <AuthScreen initialError={bootError} onAuthenticated={(session) => void handleAuthenticated(session)} />;
+  }
 
   return (
     <div className="flex h-screen flex-col bg-[#F7F7F9] text-[#1A1D23]">
@@ -275,36 +316,25 @@ export function Cockpit() {
         </div>
 
         {profile && (
-          <div className="relative hidden md:block">
-            <button type="button" onClick={() => { syncDraftFromProfile(profile); setProfileOpen((o) => !o); }} className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-[#F7F7F9] px-4 py-1.5 text-xs font-medium text-[#3D4152] transition hover:border-[#FC8019] hover:bg-white">
-              <SlidersHorizontal className="h-3.5 w-3.5 text-[#FC8019]" />
-              <span className="font-semibold text-[#1A1D23]">{profile.city}</span>
-              <span className="text-slate-300">•</span>
-              <span className="capitalize">{profile.diet}</span>
-              {profile.allergens.length > 0 && <><span className="text-slate-300">•</span><span className="text-rose-600">no {profile.allergens.join(", ")}</span></>}
-              {profile.default_budget && <><span className="text-slate-300">•</span><span className="tabular-nums">₹{profile.default_budget}</span></>}
-            </button>
-            {profileOpen && (
-              <div className="absolute left-1/2 mt-2 w-80 -translate-x-1/2 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl">
-                <div className="mb-3 flex items-center justify-between"><h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">Safety Profile</h3><button type="button" onClick={() => setProfileOpen(false)} className="text-slate-400 hover:text-[#1A1D23]"><X className="h-4 w-4" /></button></div>
-                <div className="space-y-3 text-xs">
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="space-y-1"><span className="font-medium text-slate-500">City</span><select value={draftCity} onChange={(e) => setDraftCity(e.target.value)} className="w-full rounded-lg border border-slate-200 bg-[#F7F7F9] px-2 py-1.5 font-medium text-[#1A1D23]">{CITIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
-                    <label className="space-y-1"><span className="font-medium text-slate-500">Diet</span><select value={draftDiet} onChange={(e) => setDraftDiet(e.target.value as Diet)} className="w-full rounded-lg border border-slate-200 bg-[#F7F7F9] px-2 py-1.5 font-medium text-[#1A1D23]">{DIETS.map((d) => <option key={d} value={d}>{d}</option>)}</select></label>
-                  </div>
-                  <label className="block space-y-1"><span className="font-medium text-slate-500">Delivery Address</span><input type="text" value={draftAddress} onChange={(e) => setDraftAddress(e.target.value)} placeholder="e.g. 12th Main, Indiranagar" className="w-full rounded-lg border border-slate-200 bg-[#F7F7F9] px-2.5 py-1.5 font-medium text-[#1A1D23]" /></label>
-                  <label className="block space-y-1"><span className="font-medium text-slate-500">Default Budget (₹)</span><input type="number" min={50} value={draftBudget} onChange={(e) => setDraftBudget(e.target.value)} className="w-full rounded-lg border border-slate-200 bg-[#F7F7F9] px-2.5 py-1.5 font-medium text-[#1A1D23] tabular-nums" /></label>
-                  <div className="space-y-1.5"><span className="font-medium text-slate-500">Blocked Allergens</span><div className="flex flex-wrap gap-1.5">{COMMON_ALLERGENS.map((a) => <button key={a} type="button" onClick={() => toggleAllergen(a)} className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${draftAllergens.includes(a) ? "border-rose-300 bg-rose-50 text-rose-700" : "border-slate-200 bg-white text-slate-500"}`}>{a}</button>)}</div></div>
-                  <button type="button" disabled={actionBusy} onClick={() => void handleSaveProfile()} className="w-full rounded-xl bg-[#FC8019] py-2 font-bold text-white transition hover:bg-[#E56F0E] disabled:opacity-50">Save &amp; Refresh Catalog</button>
-                </div>
-              </div>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={() => { syncDraftFromProfile(profile); setProfileOpen(true); }}
+            title="Edit Safety Profile"
+            className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-slate-200 bg-[#F7F7F9] px-3 py-1.5 text-xs font-medium text-[#3D4152] transition hover:border-[#FC8019] hover:bg-white md:gap-2 md:px-4"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[#FC8019]" />
+            <span className="truncate font-semibold text-[#1A1D23]">{profile.city}</span>
+            <span className="hidden text-slate-300 md:inline">•</span>
+            <span className="hidden capitalize md:inline">{profile.diet}</span>
+            {profile.allergens.length > 0 && <><span className="hidden text-slate-300 md:inline">•</span><span className="hidden text-rose-600 md:inline">no {profile.allergens.join(", ")}</span></>}
+            {profile.default_budget && <><span className="hidden text-slate-300 md:inline">•</span><span className="hidden tabular-nums md:inline">₹{profile.default_budget}</span></>}
+          </button>
         )}
 
         <div className="flex shrink-0 items-center gap-2">
           <button type="button" onClick={() => setGroupOpen(true)} className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-[#1A1D23] transition hover:border-[#FC8019] hover:text-[#FC8019]"><Users className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Group Order</span></button>
-          <button type="button" onClick={() => setConnectOpen(true)} className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#FFD3B0] bg-[#FFF4EB] px-3 py-1.5 text-xs font-bold text-[#FC8019] transition hover:bg-[#FC8019] hover:text-white"><Plug className="h-3.5 w-3.5" /> Connect MCP</button>
+          <button type="button" onClick={() => setConnectOpen(true)} className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#FFD3B0] bg-[#FFF4EB] px-2.5 py-1.5 text-xs font-bold text-[#FC8019] transition hover:bg-[#FC8019] hover:text-white sm:px-3"><Plug className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Connect MCP</span></button>
+          <button type="button" onClick={handleLogout} title="Log Out" className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"><LogOut className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Log Out</span></button>
         </div>
       </header>
 
@@ -348,7 +378,7 @@ export function Cockpit() {
           </div>
           <div className="min-h-0 flex-1 overflow-hidden">
             {rightTab === "cart" ? (
-              <CartPanel cart={cart} preview={preview} activeOrder={activeOrder} deliveryAddress={profile?.address || profile?.city || ""} actionBusy={actionBusy} onSetQty={(r, d, q) => void handleSetQty(r, d, q)} onClearCart={() => void handleClearCart()} onPreview={() => void handlePreview()} onPlace={(id, ack) => void handlePlace(id, ack)} onCancelOrder={(id) => void handleCancelOrder(id)} />
+              <CartPanel cart={cart} preview={preview} activeOrder={activeOrder} orders={orders} deliveryAddress={profile?.address || profile?.city || ""} actionBusy={actionBusy} onSetQty={(r, d, q) => void handleSetQty(r, d, q)} onClearCart={() => void handleClearCart()} onPreview={() => void handlePreview()} onPlace={(id, ack) => void handlePlace(id, ack)} onCancelOrder={(id) => void handleCancelOrder(id)} onSelectOrder={(id) => void handleSelectOrder(id)} />
             ) : (
               <TracePanel traces={traces} guardrailEvents={guardrailEvents} />
             )}
@@ -356,6 +386,27 @@ export function Cockpit() {
         </aside>
       </main>
 
+      {profile && profileOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A1D23]/50 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">Safety Profile</h3>
+              <button type="button" onClick={() => setProfileOpen(false)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-[#1A1D23]" aria-label="Close profile editor"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1"><span className="font-medium text-slate-500">City</span><select value={draftCity} onChange={(e) => setDraftCity(e.target.value)} className="w-full rounded-lg border border-slate-200 bg-[#F7F7F9] px-2 py-1.5 font-medium text-[#1A1D23]">{CITIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
+                <label className="space-y-1"><span className="font-medium text-slate-500">Diet</span><select value={draftDiet} onChange={(e) => setDraftDiet(e.target.value as Diet)} className="w-full rounded-lg border border-slate-200 bg-[#F7F7F9] px-2 py-1.5 font-medium text-[#1A1D23]">{DIETS.map((d) => <option key={d} value={d}>{d}</option>)}</select></label>
+              </div>
+              <label className="block space-y-1"><span className="font-medium text-slate-500">Delivery Address</span><input type="text" value={draftAddress} onChange={(e) => setDraftAddress(e.target.value)} placeholder="e.g. 12th Main, Indiranagar" className="w-full rounded-lg border border-slate-200 bg-[#F7F7F9] px-2.5 py-1.5 font-medium text-[#1A1D23]" /></label>
+              <label className="block space-y-1"><span className="font-medium text-slate-500">Default Budget (₹)</span><input type="number" min={50} value={draftBudget} onChange={(e) => setDraftBudget(e.target.value)} className="w-full rounded-lg border border-slate-200 bg-[#F7F7F9] px-2.5 py-1.5 font-medium text-[#1A1D23] tabular-nums" /></label>
+              <div className="space-y-1.5"><span className="font-medium text-slate-500">Blocked Allergens</span><div className="flex flex-wrap gap-1.5">{COMMON_ALLERGENS.map((a) => <button key={a} type="button" onClick={() => toggleAllergen(a)} className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${draftAllergens.includes(a) ? "border-rose-300 bg-rose-50 text-rose-700" : "border-slate-200 bg-white text-slate-500"}`}>{a}</button>)}</div></div>
+              <button type="button" disabled={actionBusy} onClick={() => void handleSaveProfile()} className="w-full rounded-xl bg-[#FC8019] py-2 font-bold text-white transition hover:bg-[#E56F0E] disabled:opacity-50">Save &amp; Refresh Catalog</button>
+              <button type="button" onClick={handleLogout} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 py-2 font-semibold text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"><LogOut className="h-3.5 w-3.5" /> Log Out</button>
+            </div>
+          </div>
+        </div>
+      )}
       <ConnectModal open={connectOpen} profile={profile} onClose={() => setConnectOpen(false)} />
       <GroupOrderModal open={groupOpen} token={token} profile={profile} onClose={() => setGroupOpen(false)} />
     </div>

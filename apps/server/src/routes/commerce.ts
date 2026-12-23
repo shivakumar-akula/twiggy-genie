@@ -24,7 +24,7 @@ import {
   PlaceOrderInputSchema,
   SearchRestaurantsInputSchema,
 } from "@twiggy/shared";
-import { createRequireAuth } from "./auth.js";
+import { createRequireAuth, extractBearerHeader } from "./auth.js";
 
 export interface CommerceRoutesOptions {
   db?: DbClient;
@@ -128,8 +128,9 @@ export async function registerCommerceRoutes(
     const authHeader =
       req.headers.authorization ?? (queryToken ? `Bearer ${queryToken}` : undefined);
 
+    const validatedHeader = extractBearerHeader(authHeader);
     const db = resolveDb();
-    const { userId } = await authenticateBearerToken(db, authHeader);
+    const { userId } = await authenticateBearerToken(db, validatedHeader);
     const { order_id } = OrderIdInputSchema.parse({ order_id: params.id });
 
     // Validate ownership & existence before starting SSE headers

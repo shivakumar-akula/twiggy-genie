@@ -6,6 +6,7 @@ import {
   getProfile,
   loginUser,
   signupUser,
+  TwiggyError,
   updateProfile,
   type DbClient,
 } from "@twiggy/core";
@@ -27,9 +28,21 @@ export interface AuthRoutesOptions {
   db?: DbClient;
 }
 
+export function extractBearerHeader(authHeader: string | undefined): string {
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    throw new TwiggyError("UNAUTHORIZED", "Missing or malformed Authorization Bearer header", 401);
+  }
+  const rawToken = authHeader.slice("Bearer ".length).trim();
+  if (!rawToken) {
+    throw new TwiggyError("UNAUTHORIZED", "Empty Bearer token", 401);
+  }
+  return authHeader;
+}
+
 export function createRequireAuth(resolveDb: () => DbClient) {
   return async function requireAuth(req: FastifyRequest): Promise<void> {
-    const { userId, kind } = await authenticateBearerToken(resolveDb(), req.headers.authorization);
+    const authHeader = extractBearerHeader(req.headers.authorization);
+    const { userId, kind } = await authenticateBearerToken(resolveDb(), authHeader);
     req.authUserId = userId;
     req.authTokenKind = kind;
   };
