@@ -9,7 +9,7 @@ import {
   withUserScope,
   type DbClient,
 } from "../db/index.js";
-import { calculateEtaMinutes, resolveUserCoords } from "../eta/index.js";
+import { calculateDistanceKm, calculateEtaMinutes, isDeliverableDistance, MAX_DELIVERY_RADIUS_KM, resolveUserCoords } from "../eta/index.js";
 import {
   checkDishAvailability,
   checkDishSafetyFailClosed,
@@ -199,6 +199,22 @@ export async function addToCart(
           detail: { dish_id: dish.id, restaurant_id: rest.id, ...(safetyCheck.detail ?? {}) },
         };
       }
+      const userCoords = resolveUserCoords(profile);
+      const distanceKm = calculateDistanceKm(userCoords.lat, userCoords.lng, rest.lat, rest.lng);
+      if (!isDeliverableDistance(distanceKm)) {
+        return {
+          code: "OUT_OF_DELIVERY_RANGE",
+          message: "Not deliverable to your address",
+          statusCode: 400,
+          detail: {
+            restaurant_id: rest.id,
+            restaurant_city: rest.city,
+            user_city: profile.city,
+            distance_km: distanceKm,
+            max_radius_km: MAX_DELIVERY_RADIUS_KM,
+          },
+        };
+      }
     }
 
     let [cart] = await tx.select().from(carts).where(eq(carts.userId, userId)).limit(1);
@@ -325,6 +341,16 @@ export async function setCartItemQty(
       if (!open.ok) return { code: open.code!, message: open.message!, statusCode: 400, detail: open.detail ?? {} };
       const safety = checkDishSafetyFailClosed(dish, { diet: profile.diet as Diet, allergens: profile.allergens });
       if (!safety.ok) return { code: safety.code!, message: safety.message!, statusCode: 400, detail: { dish_id: dish.id, ...(safety.detail ?? {}) } };
+      const userCoords = resolveUserCoords(profile);
+      const distanceKm = calculateDistanceKm(userCoords.lat, userCoords.lng, rest.lat, rest.lng);
+      if (!isDeliverableDistance(distanceKm)) {
+        return {
+          code: "OUT_OF_DELIVERY_RANGE",
+          message: "Not deliverable to your address",
+          statusCode: 400,
+          detail: { restaurant_id: rest.id, restaurant_city: rest.city, user_city: profile.city, distance_km: distanceKm, max_radius_km: MAX_DELIVERY_RADIUS_KM },
+        };
+      }
     }
 
     let [cart] = await tx.select().from(carts).where(eq(carts.userId, userId)).limit(1);

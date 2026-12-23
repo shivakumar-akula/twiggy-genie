@@ -81,9 +81,14 @@ const restaurantSummarySchema = z.object({
   description: z.string(),
   injection_flags: z.array(z.string()).optional(),
   injection_neutralized: z.boolean().optional(),
+  distance_km: z.number().optional(),
+  deliverable: z.boolean().optional(),
   eta_minutes: z.number().nullable(),
   min_price_inr: z.number().nullable(),
   matching_dish_count: z.number(),
+  safe_dish_count: z.number().optional(),
+  has_safe_veg: z.boolean().optional(),
+  incompatible_reason: z.string().nullable().optional(),
 });
 
 const restaurantMenuHeaderSchema = z.object({
@@ -101,6 +106,8 @@ const restaurantMenuHeaderSchema = z.object({
   description: z.string(),
   injection_flags: z.array(z.string()).optional(),
   injection_neutralized: z.boolean().optional(),
+  distance_km: z.number().optional(),
+  deliverable: z.boolean().optional(),
   eta_minutes: z.number().nullable(),
 });
 

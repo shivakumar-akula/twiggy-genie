@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Activity, AlertCircle, LogOut, MessageSquare, Plug, RefreshCw, ShieldAlert, ShoppingBag, SlidersHorizontal, Sparkles, Users, UtensilsCrossed, X } from "lucide-react";
+import { Activity, AlertCircle, LogOut, MessageSquare, Plug, RefreshCw, ShieldAlert, ShieldCheck, ShoppingBag, Sparkles, User, Users, UtensilsCrossed, X } from "lucide-react";
 import type { Diet, Profile } from "@twiggy/shared";
 import {
   addToCartApi, ApiError, cancelOrderApi, CITIES, clearCartApi, COMMON_ALLERGENS,
-  clearStoredToken, fetchCart, fetchGuardrailEvents, fetchOrder, fetchOrders, fetchPreferences, fetchProfile,
+  clearStoredAccountMeta, clearStoredToken, fetchCart, fetchGuardrailEvents, fetchOrder, fetchOrders, fetchPreferences, fetchProfile, getStoredAccountMeta, setStoredAccountMeta, type AccountMeta,
   getStoredToken, placeOrderApi, previewOrderApi, setCartItemQtyApi,
   setStoredToken, updateProfileApi,
   type CartView, type GuardrailEventItem, type OrderSnapshot, type PreferenceItem, type PreviewOrderResponse,
@@ -44,6 +44,8 @@ export function Cockpit() {
   const [preferences, setPreferences] = useState<PreferenceItem[]>([]);
   const [guardrailEvents, setGuardrailEvents] = useState<GuardrailEventItem[]>([]);
   const [traces, setTraces] = useState<TraceEntry[]>([]);
+  const [tracePulse, setTracePulse] = useState(false);
+  const [accountMeta, setAccountMeta] = useState<AccountMeta | null>(() => getStoredAccountMeta());
 
   const [leftTab, setLeftTab] = useState<"chat" | "browse">("chat");
   const [rightTab, setRightTab] = useState<"cart" | "trace">("cart");
@@ -106,8 +108,12 @@ export function Cockpit() {
     }
   }, []);
 
-  const handleAuthenticated = async (session: { token: string; user_id: string; profile: Profile }) => {
+  const handleAuthenticated = async (session: { token: string; user_id: string; profile: Profile; meta?: AccountMeta }) => {
     setStoredToken(session.token);
+    if (session.meta) {
+      setStoredAccountMeta(session.meta);
+      setAccountMeta(session.meta);
+    }
     setBootError(null);
     setToken(session.token);
     setProfile(session.profile);
@@ -125,6 +131,8 @@ export function Cockpit() {
     streamCloseRef.current?.();
     streamCloseRef.current = null;
     clearStoredToken();
+    clearStoredAccountMeta();
+    setAccountMeta(null);
     setToken(null); setProfile(null); setProfileOpen(false); setConnectOpen(false); setGroupOpen(false);
     setMessages([]); setTraces([]); setCart(null); setPreview(null);
     setOrders([]); setActiveOrder(null); setPreferences([]); setGuardrailEvents([]);
@@ -142,6 +150,12 @@ export function Cockpit() {
   };
 
   useEffect(() => { void boot(); }, [boot]);
+  useEffect(() => {
+    if (traces.length === 0) return;
+    setTracePulse(true);
+    const t = setTimeout(() => setTracePulse(false), 1200);
+    return () => clearTimeout(t);
+  }, [traces.length]);
 
   const activeOrderId = activeOrder?.id;
   const activeOrderStatus = activeOrder?.status;
@@ -287,6 +301,8 @@ export function Cockpit() {
   };
 
   const cartItemCount = cart?.items.reduce((sum, i) => sum + i.qty, 0) ?? 0;
+  const blockedCount = guardrailEvents.filter((e) => e.code !== "SANITIZED").length;
+  const sanitizedCount = guardrailEvents.filter((e) => e.code === "SANITIZED").length;
 
   if (!bootLoading && (!token || !profile)) {
     return <AuthScreen initialError={bootError} onAuthenticated={(session) => void handleAuthenticated(session)} />;
@@ -311,30 +327,61 @@ export function Cockpit() {
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FC8019] text-white shadow-sm"><Sparkles className="h-5 w-5" /></div>
           <div className="flex items-center gap-2">
             <h1 className="text-base font-extrabold tracking-tight text-[#1A1D23]">Twiggy <span className="text-[#FC8019]">Genie</span></h1>
-            <span className={`h-2 w-2 rounded-full ${bootError ? "bg-rose-500" : bootLoading ? "animate-pulse bg-amber-400" : "bg-emerald-500"}`} />
+            <span title={bootError ? "Server unreachable" : bootLoading ? "Connecting…" : "Server online"} className={`h-2 w-2 rounded-full ${bootError ? "bg-rose-500" : bootLoading ? "animate-pulse bg-amber-400" : "bg-emerald-500"}`} />
           </div>
         </div>
 
-        {profile && (
-          <button
-            type="button"
-            onClick={() => { syncDraftFromProfile(profile); setProfileOpen(true); }}
-            title="Edit Safety Profile"
-            className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-slate-200 bg-[#F7F7F9] px-3 py-1.5 text-xs font-medium text-[#3D4152] transition hover:border-[#FC8019] hover:bg-white md:gap-2 md:px-4"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[#FC8019]" />
-            <span className="truncate font-semibold text-[#1A1D23]">{profile.city}</span>
-            <span className="hidden text-slate-300 md:inline">•</span>
-            <span className="hidden capitalize md:inline">{profile.diet}</span>
-            {profile.allergens.length > 0 && <><span className="hidden text-slate-300 md:inline">•</span><span className="hidden text-rose-600 md:inline">no {profile.allergens.join(", ")}</span></>}
-            {profile.default_budget && <><span className="hidden text-slate-300 md:inline">•</span><span className="hidden tabular-nums md:inline">₹{profile.default_budget}</span></>}
-          </button>
-        )}
+        <div className="flex min-w-0 items-center gap-2">
+          {profile && (
+            <button
+              type="button"
+              onClick={() => { setRightTab("trace"); setMobilePane("right"); }}
+              title="Open Guardrails & MCP Trace"
+              className="hidden shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/80 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 transition hover:border-emerald-400 hover:bg-emerald-100 lg:inline-flex"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+              {blockedCount > 0 || sanitizedCount > 0 ? (
+                <span className="tabular-nums">
+                  {blockedCount} blocked · {sanitizedCount} sanitized
+                </span>
+              ) : (
+                <span>Guardrails active</span>
+              )}
+            </button>
+          )}
+        </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          <button type="button" onClick={() => setGroupOpen(true)} className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-[#1A1D23] transition hover:border-[#FC8019] hover:text-[#FC8019]"><Users className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Group Order</span></button>
+          <button type="button" onClick={() => setGroupOpen(true)} className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-[#1A1D23] transition hover:border-[#FC8019] hover:text-[#FC8019] sm:px-3"><Users className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Group Order</span></button>
           <button type="button" onClick={() => setConnectOpen(true)} className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#FFD3B0] bg-[#FFF4EB] px-2.5 py-1.5 text-xs font-bold text-[#FC8019] transition hover:bg-[#FC8019] hover:text-white sm:px-3"><Plug className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Connect MCP</span></button>
-          <button type="button" onClick={handleLogout} title="Log Out" className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"><LogOut className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Log Out</span></button>
+          {profile && (
+            <button
+              type="button"
+              onClick={() => { syncDraftFromProfile(profile); setProfileOpen(true); }}
+              title="Account & Safety Profile"
+              className="inline-flex min-w-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F7F7F9] px-2.5 py-1.5 text-xs font-semibold text-[#1A1D23] transition hover:border-[#FC8019] hover:bg-white sm:px-3"
+            >
+              <User className="h-3.5 w-3.5 shrink-0 text-[#FC8019]" />
+              <span>Profile</span>
+              <span className="hidden items-center gap-1.5 border-l border-slate-200 pl-2 font-medium text-slate-600 xl:inline-flex">
+                <span className="text-[#1A1D23]">{profile.city}</span>
+                <span className="text-slate-300">·</span>
+                <span className="capitalize">{profile.diet}</span>
+                {profile.allergens.length > 0 && (
+                  <>
+                    <span className="text-slate-300">·</span>
+                    <span className="text-rose-600">Allergy: {profile.allergens.join(", ")}</span>
+                  </>
+                )}
+                {profile.default_budget && (
+                  <>
+                    <span className="text-slate-300">·</span>
+                    <span className="tabular-nums">₹{profile.default_budget}</span>
+                  </>
+                )}
+              </span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -360,7 +407,7 @@ export function Cockpit() {
             {leftTab === "chat" ? (
               <Chat messages={messages} busy={chatBusy} preferences={preferences} onSend={(t) => void handleSend(t)} onResetChat={() => { setMessages([]); setTraces([]); }} />
             ) : token && profile ? (
-              <BrowsePanel token={token} diet={profile.diet} allergens={profile.allergens} refreshKey={profileRefreshKey} cart={cart} actionBusy={actionBusy} onAddDish={(r, d) => void handleAddDish(r, d)} onSetQty={(r, d, q) => void handleSetQty(r, d, q)} onOpenProfile={() => { syncDraftFromProfile(profile); setProfileOpen(true); }} />
+              <BrowsePanel token={token} userCity={profile.city} diet={profile.diet} allergens={profile.allergens} refreshKey={profileRefreshKey} cart={cart} actionBusy={actionBusy} onAddDish={(r, d) => void handleAddDish(r, d)} onSetQty={(r, d, q) => void handleSetQty(r, d, q)} onOpenProfile={() => { syncDraftFromProfile(profile); setProfileOpen(true); }} />
             ) : (
               <div className="flex h-full items-center justify-center text-xs text-slate-400">Loading restaurants…</div>
             )}
@@ -370,10 +417,10 @@ export function Cockpit() {
         <aside className={`min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_2px_12px_rgba(15,23,42,0.04)] w-full shrink-0 lg:w-[370px] xl:w-[390px] ${mobilePane === "right" ? "flex" : "hidden lg:flex"}`}>
           <div className="grid shrink-0 grid-cols-2 border-b border-slate-200 bg-white">
             <button type="button" onClick={() => setRightTab("cart")} className={`inline-flex items-center justify-center gap-1.5 border-b-2 py-3 text-xs font-bold transition ${rightTab === "cart" ? "border-[#FC8019] text-[#FC8019]" : "border-transparent text-slate-500 hover:text-[#1A1D23]"}`}>
-              <ShoppingBag className="h-3.5 w-3.5" /> Cart &amp; Order {cartItemCount > 0 && <span className="rounded-full bg-[#FC8019] px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums">{cartItemCount}</span>}
+              <ShoppingBag className="h-3.5 w-3.5" /> Cart <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${cartItemCount > 0 ? "bg-[#FC8019] text-white" : "bg-slate-100 text-slate-500"}`}>· {cartItemCount}</span>
             </button>
             <button type="button" onClick={() => setRightTab("trace")} className={`inline-flex items-center justify-center gap-1.5 border-b-2 py-3 text-xs font-bold transition ${rightTab === "trace" ? "border-[#FC8019] text-[#FC8019]" : "border-transparent text-slate-500 hover:text-[#1A1D23]"}`}>
-              <Activity className="h-3.5 w-3.5" /> MCP Trace {traces.length > 0 && <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 tabular-nums">{traces.length}</span>}
+              <Activity className="h-3.5 w-3.5" /> MCP Trace <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums transition ${tracePulse ? "animate-pulse bg-[#FC8019] text-white" : traces.length > 0 ? "bg-slate-800 text-white" : "bg-slate-100 text-slate-500"}`}>· {traces.length}</span>
             </button>
           </div>
           <div className="min-h-0 flex-1 overflow-hidden">
@@ -388,12 +435,34 @@ export function Cockpit() {
 
       {profile && profileOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A1D23]/50 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">Safety Profile</h3>
-              <button type="button" onClick={() => setProfileOpen(false)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-[#1A1D23]" aria-label="Close profile editor"><X className="h-4 w-4" /></button>
+          <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            {/* 1. Present Account */}
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-[#F7F7F9] px-5 py-4">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFF4EB] text-[#FC8019]">
+                  <User className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <p className="truncate text-sm font-bold text-[#1A1D23]">
+                      {accountMeta?.name || "Demo Account"}
+                    </p>
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      {accountMeta?.isDemo !== false && !accountMeta?.email ? "Demo" : "Signed in"}
+                    </span>
+                  </div>
+                  <p className="truncate text-[11px] text-slate-500">
+                    {accountMeta?.email || "Demo Account · Temporary sandbox session"}
+                  </p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setProfileOpen(false)} className="rounded-lg p-1 text-slate-400 hover:bg-white hover:text-[#1A1D23]" aria-label="Close profile editor"><X className="h-4 w-4" /></button>
             </div>
-            <div className="space-y-3 text-xs">
+
+            {/* 2. Safety & Delivery Profile */}
+            <div className="space-y-3 p-5 text-xs">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Safety &amp; Delivery Profile</p>
               <div className="grid grid-cols-2 gap-2">
                 <label className="space-y-1"><span className="font-medium text-slate-500">City</span><select value={draftCity} onChange={(e) => setDraftCity(e.target.value)} className="w-full rounded-lg border border-slate-200 bg-[#F7F7F9] px-2 py-1.5 font-medium text-[#1A1D23]">{CITIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
                 <label className="space-y-1"><span className="font-medium text-slate-500">Diet</span><select value={draftDiet} onChange={(e) => setDraftDiet(e.target.value as Diet)} className="w-full rounded-lg border border-slate-200 bg-[#F7F7F9] px-2 py-1.5 font-medium text-[#1A1D23]">{DIETS.map((d) => <option key={d} value={d}>{d}</option>)}</select></label>
@@ -401,8 +470,14 @@ export function Cockpit() {
               <label className="block space-y-1"><span className="font-medium text-slate-500">Delivery Address</span><input type="text" value={draftAddress} onChange={(e) => setDraftAddress(e.target.value)} placeholder="e.g. 12th Main, Indiranagar" className="w-full rounded-lg border border-slate-200 bg-[#F7F7F9] px-2.5 py-1.5 font-medium text-[#1A1D23]" /></label>
               <label className="block space-y-1"><span className="font-medium text-slate-500">Default Budget (₹)</span><input type="number" min={50} value={draftBudget} onChange={(e) => setDraftBudget(e.target.value)} className="w-full rounded-lg border border-slate-200 bg-[#F7F7F9] px-2.5 py-1.5 font-medium text-[#1A1D23] tabular-nums" /></label>
               <div className="space-y-1.5"><span className="font-medium text-slate-500">Blocked Allergens</span><div className="flex flex-wrap gap-1.5">{COMMON_ALLERGENS.map((a) => <button key={a} type="button" onClick={() => toggleAllergen(a)} className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${draftAllergens.includes(a) ? "border-rose-300 bg-rose-50 text-rose-700" : "border-slate-200 bg-white text-slate-500"}`}>{a}</button>)}</div></div>
-              <button type="button" disabled={actionBusy} onClick={() => void handleSaveProfile()} className="w-full rounded-xl bg-[#FC8019] py-2 font-bold text-white transition hover:bg-[#E56F0E] disabled:opacity-50">Save &amp; Refresh Catalog</button>
-              <button type="button" onClick={handleLogout} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 py-2 font-semibold text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"><LogOut className="h-3.5 w-3.5" /> Log Out</button>
+              <button type="button" disabled={actionBusy} onClick={() => void handleSaveProfile()} className="w-full rounded-xl bg-[#FC8019] py-2 font-bold text-white transition hover:bg-[#E56F0E] disabled:opacity-50">Save</button>
+            </div>
+
+            {/* 3. Log Out */}
+            <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3">
+              <button type="button" onClick={handleLogout} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-white py-2 text-xs font-bold text-rose-600 transition hover:bg-rose-50">
+                <LogOut className="h-3.5 w-3.5" /> Log Out
+              </button>
             </div>
           </div>
         </div>

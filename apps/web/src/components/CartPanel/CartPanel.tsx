@@ -155,7 +155,7 @@ export function CartPanel({ cart, preview, activeOrder, orders, deliveryAddress,
           <div className="space-y-3">
             <div className="flex items-center justify-between text-xs text-slate-500 tabular-nums">
               <span className="font-mono font-semibold text-[#1A1D23]">Order #{activeOrder.id.slice(0, 8)}</span>
-              <span>₹{activeOrder.total_inr.toFixed(0)} · ETA {activeOrder.eta_minutes}m</span>
+              <span>₹{activeOrder.total_inr.toFixed(0)} · ETA {activeOrder.eta_minutes} min</span>
             </div>
             {activeOrder.status === "CANCELLED" ? (
               <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700"><XCircle className="h-4 w-4 shrink-0" /> This order was cancelled.</div>

@@ -1,6 +1,38 @@
 import type { Diet, OrderStatus, Profile } from "@twiggy/shared";
 
 const TOKEN_STORAGE_KEY = "twiggy_genie_token";
+const ACCOUNT_META_KEY = "twiggy_genie_account";
+
+export interface AccountMeta {
+  name: string;
+  email: string | null;
+  isDemo: boolean;
+}
+
+export function getStoredAccountMeta(): AccountMeta | null {
+  try {
+    const raw = localStorage.getItem(ACCOUNT_META_KEY);
+    return raw ? (JSON.parse(raw) as AccountMeta) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredAccountMeta(meta: AccountMeta): void {
+  try {
+    localStorage.setItem(ACCOUNT_META_KEY, JSON.stringify(meta));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearStoredAccountMeta(): void {
+  try {
+    localStorage.removeItem(ACCOUNT_META_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"] as const;
 export const CUISINES = [
@@ -38,9 +70,14 @@ export interface RestaurantSummary {
   close_time: string;
   price_band: number;
   description: string;
+  distance_km?: number;
+  deliverable?: boolean;
   eta_minutes: number | null;
   min_price_inr: number | null;
   matching_dish_count: number;
+  safe_dish_count?: number;
+  has_safe_veg?: boolean;
+  incompatible_reason?: string | null;
 }
 
 export interface DishItem {
@@ -62,7 +99,7 @@ export interface DishItem {
 }
 
 export interface MenuResponse {
-  restaurant: Omit<RestaurantSummary, "min_price_inr" | "matching_dish_count">;
+  restaurant: Omit<RestaurantSummary, "min_price_inr" | "matching_dish_count" | "safe_dish_count" | "has_safe_veg" | "incompatible_reason">;
   dishes: DishItem[];
   hidden_for_safety: number;
   total_dish_count?: number;
@@ -265,7 +302,16 @@ export function updateProfileApi(
 
 export function fetchRestaurants(
   token: string,
-  params: { query?: string; cuisine?: string; city?: string; limit?: number } = {},
+  params: {
+    query?: string;
+    cuisine?: string;
+    city?: string;
+    veg_only?: boolean;
+    min_rating?: number;
+    max_price?: number;
+    max_eta_min?: number;
+    limit?: number;
+  } = {},
 ): Promise<{
   city: string;
   restaurants: RestaurantSummary[];
@@ -278,6 +324,10 @@ export function fetchRestaurants(
   if (params.query) qs.set("query", params.query);
   if (params.cuisine && params.cuisine !== "All") qs.set("cuisine", params.cuisine);
   if (params.city) qs.set("city", params.city);
+  if (params.veg_only) qs.set("veg_only", "true");
+  if (params.min_rating !== undefined) qs.set("min_rating", String(params.min_rating));
+  if (params.max_price !== undefined) qs.set("max_price", String(params.max_price));
+  if (params.max_eta_min !== undefined) qs.set("max_eta_min", String(params.max_eta_min));
   qs.set("limit", String(params.limit ?? 120));
   return apiFetch(`/api/restaurants?${qs.toString()}`, token);
 }

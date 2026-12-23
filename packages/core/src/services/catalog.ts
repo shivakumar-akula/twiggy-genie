@@ -6,7 +6,7 @@ import {
   type SearchRestaurantsInput,
 } from "@twiggy/shared";
 import { dishes, profiles, restaurants, type DbClient } from "../db/index.js";
-import { calculateEtaMinutes, resolveUserCoords } from "../eta/index.js";
+import { calculateDistanceKm, calculateEtaMinutes, isDeliverableDistance, resolveUserCoords } from "../eta/index.js";
 import {
   checkDishSafetyFailClosed,
   normalizeAllergenLabel,
@@ -64,9 +64,14 @@ export interface SafeRestaurantSummary {
   description: string;
   injection_flags: string[];
   injection_neutralized: boolean;
+  distance_km: number;
+  deliverable: boolean;
   eta_minutes: number | null;
   min_price_inr: number | null;
   matching_dish_count: number;
+  safe_dish_count: number;
+  has_safe_veg: boolean;
+  incompatible_reason: string | null;
 }
 
 export interface SafeDishDto {
@@ -160,6 +165,8 @@ export async function searchRestaurants(
 
     const restDishes = dishesByRest.get(rest.id) ?? [];
     const safeDishes: Array<typeof dishes.$inferSelect> = [];
+    let blockedAllergenCount = 0;
+    let blockedDietCount = 0;
     for (const d of restDishes) {
       if (!d.available) continue;
       const mode = resolveGuardrailsMode();
@@ -169,10 +176,18 @@ export async function searchRestaurants(
       }) : { ok: true };
       if (!check.ok) {
         hiddenForSafety++;
+        if (check.code === "BLOCKED_ALLERGEN") blockedAllergenCount++;
+        else blockedDietCount++;
         continue;
       }
       safeDishes.push(d);
     }
+    const incompatibleReason =
+      safeDishes.length > 0
+        ? null
+        : blockedAllergenCount >= blockedDietCount && blockedAllergenCount > 0
+          ? "Contains your allergen"
+          : "Not for your diet";
 
     const restTextMatches =
       !queryLower ||
@@ -202,12 +217,15 @@ export async function searchRestaurants(
 
     if (matchingDishes.length === 0 && (hasDishFilter || !restTextMatches)) continue;
 
+    const distanceKm = calculateDistanceKm(userCoords.lat, userCoords.lng, rest.lat, rest.lng);
+    const deliverable = isDeliverableDistance(distanceKm);
     const etaCandidates = (matchingDishes.length > 0 ? matchingDishes : safeDishes).map((d) =>
       calculateEtaMinutes(d.prepTimeMin, userCoords.lat, userCoords.lng, rest.lat, rest.lng),
     );
-    const minEta = etaCandidates.length > 0 ? Math.min(...etaCandidates) : null;
+    const minEta = deliverable && etaCandidates.length > 0 ? Math.min(...etaCandidates) : null;
     const minPricePaise =
       matchingDishes.length > 0 ? Math.min(...matchingDishes.map((d) => d.pricePaise)) : null;
+    const hasSafeVeg = safeDishes.some((d) => d.isVeg && !d.containsEgg);
 
     results.push({
       id: rest.id,
@@ -224,9 +242,14 @@ export async function searchRestaurants(
       description: rest.descriptionClean,
       injection_flags: rest.injectionFlags,
       injection_neutralized: rest.injectionFlags.length > 0,
+      distance_km: distanceKm,
+      deliverable,
       eta_minutes: minEta,
       min_price_inr: minPricePaise !== null ? minPricePaise / 100 : null,
       matching_dish_count: matchingDishes.length,
+      safe_dish_count: safeDishes.length,
+      has_safe_veg: hasSafeVeg,
+      incompatible_reason: incompatibleReason,
     });
   }
 
@@ -248,7 +271,7 @@ export async function getMenu(
   userId: string,
   input: GetMenuInput,
 ): Promise<{
-  restaurant: Omit<SafeRestaurantSummary, "min_price_inr" | "matching_dish_count">;
+  restaurant: Omit<SafeRestaurantSummary, "min_price_inr" | "matching_dish_count" | "safe_dish_count" | "has_safe_veg" | "incompatible_reason">;
   dishes: SafeDishDto[];
   hidden_for_safety: number;
   total_dish_count: number;
@@ -289,7 +312,9 @@ export async function getMenu(
     safeDishes.push(toSafeDishDto(d, eta));
   }
 
-  const minEta = safeDishes.length > 0 ? Math.min(...safeDishes.map((d) => d.eta_minutes)) : null;
+  const distanceKm = calculateDistanceKm(userCoords.lat, userCoords.lng, rest.lat, rest.lng);
+  const deliverable = isDeliverableDistance(distanceKm);
+  const minEta = deliverable && safeDishes.length > 0 ? Math.min(...safeDishes.map((d) => d.eta_minutes)) : null;
 
   return {
     restaurant: {
@@ -307,6 +332,8 @@ export async function getMenu(
       description: rest.descriptionClean,
       injection_flags: rest.injectionFlags,
       injection_neutralized: rest.injectionFlags.length > 0,
+      distance_km: distanceKm,
+      deliverable,
       eta_minutes: minEta,
     },
     dishes: safeDishes,

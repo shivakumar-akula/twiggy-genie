@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Clock, MapPin, Minus, Plus, RotateCcw, Search, ShieldCheck, Star } from "lucide-react";
+import { ArrowLeft, Clock, Eye, EyeOff, MapPin, Minus, Plus, RotateCcw, Search, ShieldAlert, ShieldCheck, Star } from "lucide-react";
 import {
   CITIES,
   CUISINES,
@@ -14,6 +14,7 @@ import { getDishImage, getRestaurantImage, handleImageFallback } from "../../lib
 
 interface BrowsePanelProps {
   token: string;
+  userCity: string;
   diet: string;
   allergens: string[];
   refreshKey: number;
@@ -43,17 +44,29 @@ function SpiceDots({ level }: { level: number }) {
   return (
     <span className="inline-flex items-center gap-0.5" title={`Spice ${clamped}/5`}>
       {Array.from({ length: 5 }).map((_, i) => (
-        <span
-          key={i}
-          className={`h-1.5 w-1.5 rounded-full ${i < clamped ? "bg-[#FC8019]" : "bg-slate-200"}`}
-        />
+        <span key={i} className={`h-1.5 w-1.5 rounded-full ${i < clamped ? "bg-[#FC8019]" : "bg-slate-200"}`} />
       ))}
     </span>
   );
 }
 
+function safeImageCuisine(cuisine: string, diet: string, allergens: string[], hasSafeVeg?: boolean): string {
+  const lower = cuisine.toLowerCase();
+  const avoidSeafood = diet === "veg" || diet === "jain" || allergens.some((a) => a.toLowerCase() === "fish" || a.toLowerCase() === "shellfish");
+  if (avoidSeafood && lower === "seafood") return "Healthy";
+  if ((diet === "veg" || diet === "jain" || hasSafeVeg) && lower === "biryani") return "Healthy";
+  return cuisine;
+}
+
+function formatEta(etaMinutes: number | null, deliverable = true): string {
+  if (!deliverable) return "Not deliverable to your address";
+  if (etaMinutes === null) return "—";
+  return `${etaMinutes} min`;
+}
+
 export function BrowsePanel({
   token,
+  userCity,
   diet,
   allergens,
   refreshKey,
@@ -64,12 +77,15 @@ export function BrowsePanel({
   onOpenProfile,
 }: BrowsePanelProps) {
   const [query, setQuery] = useState("");
-  const [cityFilter, setCityFilter] = useState<string>("all");
+  const [cityFilter, setCityFilter] = useState<string>(userCity || "Bengaluru");
   const [cuisine, setCuisine] = useState<string>("All");
+  const [vegOnly, setVegOnly] = useState(false);
+  const [minRating, setMinRating] = useState<string>("");
+  const [maxPrice, setMaxPrice] = useState<string>("");
+  const [maxEta, setMaxEta] = useState<string>("");
+  const [showIncompatible, setShowIncompatible] = useState(false);
+
   const [restaurants, setRestaurants] = useState<RestaurantSummary[]>([]);
-  const [totalRestaurants, setTotalRestaurants] = useState(0);
-  const [totalDishes, setTotalDishes] = useState(0);
-  const [cityCount, setCityCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,10 +93,22 @@ export function BrowsePanel({
   const [menu, setMenu] = useState<MenuResponse | null>(null);
   const [menuLoading, setMenuLoading] = useState(false);
 
+  // Sync default city when user updates profile city
+  useEffect(() => {
+    setCityFilter(userCity || "Bengaluru");
+  }, [userCity]);
+
   const cartQtyMap = new Map<string, number>();
   for (const item of cart?.items ?? []) cartQtyMap.set(item.dish_id, item.qty);
 
-  const hasActiveFilter = query.trim() !== "" || cityFilter !== "all" || cuisine !== "All";
+  const hasActiveFilter =
+    query.trim() !== "" ||
+    cityFilter !== userCity ||
+    cuisine !== "All" ||
+    vegOnly ||
+    minRating !== "" ||
+    maxPrice !== "" ||
+    maxEta !== "";
 
   useEffect(() => {
     let cancelled = false;
@@ -91,14 +119,15 @@ export function BrowsePanel({
         query: query.trim() || undefined,
         cuisine,
         city: cityFilter,
+        veg_only: vegOnly || undefined,
+        min_rating: minRating ? Number(minRating) : undefined,
+        max_price: maxPrice ? Number(maxPrice) : undefined,
+        max_eta_min: maxEta ? Number(maxEta) : undefined,
         limit: 120,
       })
         .then((res) => {
           if (cancelled) return;
           setRestaurants(res.restaurants);
-          setTotalRestaurants(res.total_restaurants ?? res.restaurants.length);
-          setTotalDishes(res.total_dishes ?? res.restaurants.length * 25);
-          setCityCount(res.city_count ?? new Set(res.restaurants.map((r) => r.city)).size);
         })
         .catch((err: Error) => {
           if (!cancelled) setError(err.message);
@@ -111,7 +140,7 @@ export function BrowsePanel({
       cancelled = true;
       clearTimeout(t);
     };
-  }, [token, query, cuisine, cityFilter, refreshKey]);
+  }, [token, query, cuisine, cityFilter, vegOnly, minRating, maxPrice, maxEta, refreshKey]);
 
   useEffect(() => {
     if (!selectedRestId) {
@@ -137,6 +166,7 @@ export function BrowsePanel({
 
   if (selectedRestId) {
     const restCuisine = menu?.restaurant.cuisine[0] ?? "";
+    const isDeliverable = menu?.restaurant.deliverable !== false;
     return (
       <div className="flex h-full min-h-0 flex-col bg-[#F7F7F9]">
         <div className="border-b border-slate-200/80 bg-white px-6 py-4">
@@ -155,64 +185,72 @@ export function BrowsePanel({
               <div className="h-4 w-80 rounded bg-slate-100" />
             </div>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex min-w-0 items-center gap-4">
-                <img
-                  src={getRestaurantImage(restCuisine, menu.restaurant.id)}
-                  alt={menu.restaurant.name}
-                  onError={handleImageFallback}
-                  className="hidden h-16 w-24 shrink-0 rounded-xl object-cover sm:block"
-                />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3 className="truncate text-lg font-bold text-[#1A1D23]">
-                      {menu.restaurant.name}
-                    </h3>
-                    {!menu.restaurant.is_open && (
-                      <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                        Closed
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex min-w-0 items-center gap-4">
+                  <img
+                    src={getRestaurantImage(safeImageCuisine(restCuisine, diet, allergens), menu.restaurant.id)}
+                    alt={menu.restaurant.name}
+                    onError={handleImageFallback}
+                    className="hidden h-16 w-24 shrink-0 rounded-xl object-cover sm:block"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="truncate text-lg font-bold text-[#1A1D23]">{menu.restaurant.name}</h3>
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                          menu.restaurant.is_open
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                            : "border-amber-200 bg-amber-50 text-amber-800"
+                        }`}
+                      >
+                        {menu.restaurant.is_open ? "Open" : "Closed"}
                       </span>
-                    )}
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {restCuisine} · {menu.restaurant.city} · {menu.restaurant.description}
+                    </p>
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    {restCuisine} · {menu.restaurant.city} · {menu.restaurant.description}
-                  </p>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2.5 text-xs tabular-nums">
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white">
+                    <Star className="h-3 w-3 fill-current" />
+                    {menu.restaurant.rating.toFixed(1)}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold ${
+                      isDeliverable ? "bg-slate-100 text-slate-700" : "bg-amber-50 text-amber-800"
+                    }`}
+                  >
+                    <Clock className="h-3 w-3" />
+                    {formatEta(menu.restaurant.eta_minutes, isDeliverable)}
+                  </span>
                 </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-2.5 text-xs tabular-nums">
-                <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white">
-                  <Star className="h-3 w-3 fill-current" />
-                  {menu.restaurant.rating.toFixed(1)}
-                </span>
-                {menu.restaurant.eta_minutes !== null && (
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 font-medium text-slate-700">
-                    <Clock className="h-3 w-3 text-slate-500" />
-                    {menu.restaurant.eta_minutes}m
+              {!isDeliverable && (
+                <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-900">
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
+                  <span>
+                    Not deliverable to your address
+                    {menu.restaurant.distance_km !== undefined ? ` (${menu.restaurant.distance_km} km away)` : ""}. Switch your city in Profile or browse local restaurants.
                   </span>
-                )}
-              </div>
-            </div>
-          )}
+                </div>
+              )}
 
-          {menu && menu.hidden_for_safety > 0 && (
-            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3.5 py-2 text-xs text-emerald-800">
-              <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
-                <span>
-                  <strong>{menu.hidden_for_safety}</strong> dish
-                  {menu.hidden_for_safety === 1 ? "" : "es"} hidden by your{" "}
-                  <strong>{diet}</strong>
-                  {allergens.length > 0 ? ` / no-${allergens.join(", ")}` : ""} profile
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={onOpenProfile}
-                className="font-semibold text-[#FC8019] underline-offset-2 hover:underline"
-              >
-                Edit profile
-              </button>
+              {menu.hidden_for_safety > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2 text-xs text-emerald-900">
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                    {menu.hidden_for_safety} dish{menu.hidden_for_safety === 1 ? "" : "es"} hidden for your {diet}
+                    {allergens.length > 0 ? ` / Allergy: ${allergens.join(", ")}` : ""} profile
+                  </span>
+                  <button type="button" onClick={onOpenProfile} className="font-bold text-[#FC8019] hover:underline">
+                    Edit Profile
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -228,46 +266,42 @@ export function BrowsePanel({
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-14 text-center">
               <p className="text-sm font-medium text-slate-600">
                 All dishes here are hidden by your {diet}
-                {allergens.length > 0 ? ` / no-${allergens.join(", ")}` : ""} profile.
+                {allergens.length > 0 ? ` / Allergy: ${allergens.join(", ")}` : ""} profile.
               </p>
               <button
                 type="button"
                 onClick={onOpenProfile}
                 className="mt-3 rounded-xl bg-[#FC8019] px-4 py-2 text-xs font-bold text-white hover:bg-[#E56F0E]"
               >
-                Switch Profile
+                Edit Profile
               </button>
             </div>
           ) : (
             <div className="space-y-4">
               {menu.dishes.map((dish: DishItem) => {
                 const qty = cartQtyMap.get(dish.id) ?? 0;
+                const addDisabled = actionBusy || !isDeliverable || !menu.restaurant.is_open;
                 return (
                   <div
                     key={dish.id}
                     className="flex items-center gap-4 rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_2px_10px_rgba(15,23,42,0.03)] transition hover:border-slate-300"
                   >
                     <img
-                      src={getDishImage(dish.name, restCuisine, dish.id)}
+                      src={getDishImage(dish.name, safeImageCuisine(restCuisine, diet, allergens, dish.is_veg), dish.id)}
                       alt={dish.name}
                       loading="lazy"
                       onError={handleImageFallback}
                       className="h-24 w-24 shrink-0 rounded-xl object-cover"
                     />
-
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <DietDot isVeg={dish.is_veg} containsEgg={dish.contains_egg} />
                         <h4 className="truncate text-sm font-bold text-[#1A1D23]">{dish.name}</h4>
                       </div>
-
                       <div className="mt-2 flex items-center gap-3 text-xs tabular-nums">
-                        <span className="text-base font-extrabold text-[#1A1D23]">
-                          ₹{dish.price_inr.toFixed(0)}
-                        </span>
+                        <span className="text-base font-extrabold text-[#1A1D23]">₹{dish.price_inr.toFixed(0)}</span>
                         <SpiceDots level={dish.spice_level} />
                       </div>
-
                       {(dish.is_jain || !dish.allergen_data_complete) && (
                         <p className="mt-1.5 text-[11px] font-medium text-slate-500">
                           {dish.is_jain ? "Jain friendly" : ""}
@@ -278,12 +312,8 @@ export function BrowsePanel({
                     </div>
 
                     <div className="shrink-0">
-                      {!menu.restaurant.is_open ? (
-                        <span className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-                          Closed
-                        </span>
-                      ) : qty > 0 ? (
-                        <div className="inline-flex items-center rounded-xl border border-[#FC8019] bg-[#FFF4EB]">
+                      {qty > 0 ? (
+                        <div className="inline-flex items-center overflow-hidden rounded-xl border border-[#FC8019] bg-[#FFF4EB]">
                           <button
                             type="button"
                             disabled={actionBusy}
@@ -292,12 +322,10 @@ export function BrowsePanel({
                           >
                             <Minus className="h-3.5 w-3.5" />
                           </button>
-                          <span className="min-w-[1.75rem] text-center text-xs font-bold text-[#1A1D23] tabular-nums">
-                            {qty}
-                          </span>
+                          <span className="min-w-[1.75rem] text-center text-xs font-bold text-[#1A1D23] tabular-nums">{qty}</span>
                           <button
                             type="button"
-                            disabled={actionBusy}
+                            disabled={addDisabled}
                             onClick={() => onSetQty(menu.restaurant.id, dish.id, qty + 1)}
                             className="px-2.5 py-2 text-[#FC8019] transition hover:bg-[#FC8019]/10 disabled:opacity-40"
                           >
@@ -307,12 +335,13 @@ export function BrowsePanel({
                       ) : (
                         <button
                           type="button"
-                          disabled={actionBusy}
+                          disabled={addDisabled}
+                          title={!isDeliverable ? "Not deliverable to your address" : !menu.restaurant.is_open ? "Restaurant is closed" : "Add to cart"}
                           onClick={() => onAddDish(menu.restaurant.id, dish.id)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-[#FC8019] bg-white px-4 py-2 text-xs font-bold text-[#FC8019] shadow-sm transition hover:bg-[#FC8019] hover:text-white disabled:opacity-40"
+                          className="inline-flex items-center gap-1 rounded-xl border border-[#FC8019] bg-white px-4 py-2 text-xs font-bold text-[#FC8019] shadow-sm transition hover:bg-[#FC8019] hover:text-white disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400"
                         >
                           <Plus className="h-3.5 w-3.5" />
-                          Add
+                          {!isDeliverable ? "Out of range" : !menu.restaurant.is_open ? "Closed" : "Add"}
                         </button>
                       )}
                     </div>
@@ -326,9 +355,12 @@ export function BrowsePanel({
     );
   }
 
+  const safeRestaurants = restaurants.filter((r) => (r.safe_dish_count ?? r.matching_dish_count) > 0);
+  const incompatibleRestaurants = restaurants.filter((r) => (r.safe_dish_count ?? r.matching_dish_count) === 0);
+  const visibleRestaurants = showIncompatible ? [...safeRestaurants, ...incompatibleRestaurants] : safeRestaurants;
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-[#F7F7F9]">
-      {/* Filter bar */}
       <div className="space-y-3 border-b border-slate-200/80 bg-white px-5 py-4 sm:px-6">
         <div className="flex flex-col gap-2.5 sm:flex-row">
           <div className="relative flex-1">
@@ -349,14 +381,74 @@ export function BrowsePanel({
               aria-label="Filter by city"
               className="w-full appearance-none rounded-xl border border-slate-200 bg-[#F7F7F9] py-2.5 pl-9 pr-4 text-sm font-medium text-[#1A1D23] outline-none transition focus:border-[#FC8019] focus:bg-white"
             >
-              <option value="all">All Cities</option>
               {CITIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
+                <option key={c} value={c}>{c}</option>
               ))}
+              <option value="all">All Cities</option>
             </select>
           </div>
+        </div>
+
+        {/* Compact API filters */}
+        <div className="no-scrollbar flex flex-wrap items-center gap-2 text-xs">
+          <button
+            type="button"
+            onClick={() => setVegOnly((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold transition ${
+              vegOnly ? "border-emerald-600 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-white text-slate-600 hover:border-emerald-500"
+            }`}
+          >
+            <span className={`inline-block h-2 w-2 rounded-full ${vegOnly ? "bg-emerald-600" : "bg-slate-300"}`} />
+            Veg only
+          </button>
+
+          <select
+            value={minRating}
+            onChange={(e) => setMinRating(e.target.value)}
+            aria-label="Minimum rating"
+            className="rounded-full border border-slate-200 bg-white px-3 py-1 font-medium text-slate-700 outline-none focus:border-[#FC8019]"
+          >
+            <option value="">Rating: Any</option>
+            <option value="4">4.0+</option>
+            <option value="4.5">4.5+</option>
+          </select>
+
+          <select
+            value={maxPrice}
+            onChange={(e) => setMaxPrice(e.target.value)}
+            aria-label="Maximum price"
+            className="rounded-full border border-slate-200 bg-white px-3 py-1 font-medium text-slate-700 outline-none focus:border-[#FC8019]"
+          >
+            <option value="">Price: Any</option>
+            <option value="250">≤ ₹250</option>
+            <option value="400">≤ ₹400</option>
+            <option value="600">≤ ₹600</option>
+          </select>
+
+          <select
+            value={maxEta}
+            onChange={(e) => setMaxEta(e.target.value)}
+            aria-label="Maximum ETA"
+            className="rounded-full border border-slate-200 bg-white px-3 py-1 font-medium text-slate-700 outline-none focus:border-[#FC8019]"
+          >
+            <option value="">ETA: Any</option>
+            <option value="30">≤ 30 min</option>
+            <option value="45">≤ 45 min</option>
+            <option value="60">≤ 60 min</option>
+          </select>
+
+          {incompatibleRestaurants.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowIncompatible((v) => !v)}
+              className={`ml-auto inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                showIncompatible ? "border-amber-300 bg-amber-50 text-amber-800" : "border-slate-200 bg-white text-slate-500 hover:border-slate-300"
+              }`}
+            >
+              {showIncompatible ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+              {showIncompatible ? "Hide incompatible" : "Show incompatible"}
+            </button>
+          )}
         </div>
 
         <div className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5">
@@ -377,19 +469,22 @@ export function BrowsePanel({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-          <span className="tabular-nums">
-            Showing <strong className="text-[#1A1D23]">{totalRestaurants}</strong> restaurant
-            {totalRestaurants === 1 ? "" : "s"} •{" "}
-            <strong className="text-[#1A1D23]">{totalDishes.toLocaleString("en-IN")}</strong> dishes
-            {cityFilter === "all" && cityCount > 0 ? ` across ${cityCount} cities` : ` in ${cityFilter}`}
+          <span className="inline-flex items-center gap-1.5 font-medium tabular-nums">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+            Showing <strong className="text-[#1A1D23]">{safeRestaurants.length}</strong> safe for you ·{" "}
+            <strong className="text-[#1A1D23]">{incompatibleRestaurants.length}</strong> hidden for safety
           </span>
           {hasActiveFilter && (
             <button
               type="button"
               onClick={() => {
                 setQuery("");
-                setCityFilter("all");
+                setCityFilter(userCity || "Bengaluru");
                 setCuisine("All");
+                setVegOnly(false);
+                setMinRating("");
+                setMaxPrice("");
+                setMaxEta("");
               }}
               className="inline-flex items-center gap-1 font-semibold text-[#FC8019] hover:underline"
             >
@@ -400,14 +495,10 @@ export function BrowsePanel({
         </div>
       </div>
 
-      {/* Appetizing restaurant grid */}
       <div className="flex-1 overflow-y-auto p-5 sm:p-6">
         {error && (
-          <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
-            {error}
-          </div>
+          <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">{error}</div>
         )}
-
         {loading ? (
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
             {[1, 2, 3, 4, 5, 6].map((i) => (
@@ -420,16 +511,20 @@ export function BrowsePanel({
               </div>
             ))}
           </div>
-        ) : restaurants.length === 0 ? (
+        ) : visibleRestaurants.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-16 text-center">
-            <p className="text-sm font-medium text-slate-600">No restaurants match your filters.</p>
+            <p className="text-sm font-medium text-slate-600">No safe restaurants match your filters.</p>
             {hasActiveFilter && (
               <button
                 type="button"
                 onClick={() => {
                   setQuery("");
-                  setCityFilter("all");
+                  setCityFilter(userCity || "Bengaluru");
                   setCuisine("All");
+                  setVegOnly(false);
+                  setMinRating("");
+                  setMaxPrice("");
+                  setMaxEta("");
                 }}
                 className="mt-3 rounded-xl bg-[#FC8019] px-4 py-2 text-xs font-bold text-white hover:bg-[#E56F0E]"
               >
@@ -439,30 +534,37 @@ export function BrowsePanel({
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
-            {restaurants.map((r) => {
+            {visibleRestaurants.map((r) => {
               const primaryCuisine = r.cuisine[0] ?? "Indian";
+              const isIncompatible = (r.safe_dish_count ?? r.matching_dish_count) === 0;
+              const isDeliverable = r.deliverable !== false;
+              const isVegSafeCard = Boolean(r.has_safe_veg) && (diet === "veg" || diet === "jain" || vegOnly);
               return (
                 <button
                   key={r.id}
                   type="button"
                   onClick={() => setSelectedRestId(r.id)}
-                  className="group overflow-hidden rounded-2xl border border-slate-200/70 bg-white text-left shadow-[0_2px_12px_rgba(15,23,42,0.04)] transition duration-200 hover:-translate-y-0.5 hover:border-[#FC8019]/50 hover:shadow-[0_12px_28px_rgba(252,128,25,0.10)]"
+                  className={`group overflow-hidden rounded-2xl border bg-white text-left shadow-[0_2px_12px_rgba(15,23,42,0.04)] transition duration-200 ${
+                    isIncompatible
+                      ? "border-slate-200 opacity-60 grayscale-[35%]"
+                      : "border-slate-200/70 hover:-translate-y-0.5 hover:border-[#FC8019]/50 hover:shadow-[0_12px_28px_rgba(252,128,25,0.10)]"
+                  }`}
                 >
                   <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100">
                     <img
-                      src={getRestaurantImage(primaryCuisine, r.id)}
+                      src={getRestaurantImage(safeImageCuisine(primaryCuisine, diet, allergens, r.has_safe_veg), r.id)}
                       alt={`${r.name} — ${primaryCuisine}`}
                       loading="lazy"
                       onError={handleImageFallback}
-                      className={`h-full w-full object-cover transition duration-300 group-hover:scale-105 ${
-                        !r.is_open ? "grayscale-[45%] opacity-80" : ""
-                      }`}
+                      className={`h-full w-full object-cover transition duration-300 group-hover:scale-105 ${!r.is_open ? "grayscale-[45%] opacity-80" : ""}`}
                     />
-                    {!r.is_open && (
-                      <span className="absolute left-3 top-3 rounded-lg bg-[#1A1D23]/80 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white backdrop-blur-sm">
-                        Closed
-                      </span>
-                    )}
+                    <span
+                      className={`absolute left-3 top-3 rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide backdrop-blur-sm ${
+                        r.is_open ? "bg-emerald-600/90 text-white" : "bg-[#1A1D23]/80 text-white"
+                      }`}
+                    >
+                      {r.is_open ? "Open" : "Closed"}
+                    </span>
                     <span className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-0.5 text-xs font-bold text-white shadow-sm tabular-nums">
                       <Star className="h-3 w-3 fill-current" />
                       {r.rating.toFixed(1)}
@@ -470,17 +572,35 @@ export function BrowsePanel({
                   </div>
 
                   <div className="p-4">
-                    <h3 className="truncate text-[15px] font-bold text-[#1A1D23] transition group-hover:text-[#FC8019]">
-                      {r.name}
-                    </h3>
-                    <div className="mt-1.5 flex items-center justify-between text-xs text-slate-500">
-                      <span className="truncate">
-                        {primaryCuisine} · {r.city}
+                    <div className="flex items-center gap-2">
+                      <DietDot isVeg={isVegSafeCard || (r.has_safe_veg === true && diet === "veg")} containsEgg={false} />
+                      <h3 className="truncate text-[15px] font-bold text-[#1A1D23] transition group-hover:text-[#FC8019]">{r.name}</h3>
+                    </div>
+
+                    <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-slate-500">
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        <span className="truncate rounded-md bg-[#F7F7F9] px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">{primaryCuisine}</span>
+                        <span className="truncate">{r.city}</span>
                       </span>
-                      <span className="ml-2 shrink-0 inline-flex items-center gap-1 font-medium text-slate-600 tabular-nums">
-                        <Clock className="h-3 w-3 text-slate-400" />
-                        {r.eta_minutes !== null ? `${r.eta_minutes}m` : "—"}
+                      {r.min_price_inr !== null && (
+                        <span className="shrink-0 font-bold text-[#1A1D23] tabular-nums">from ₹{r.min_price_inr.toFixed(0)}</span>
+                      )}
+                    </div>
+
+                    <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+                      <span
+                        className={`inline-flex items-center gap-1 font-medium tabular-nums ${
+                          isDeliverable ? "text-slate-600" : "text-amber-700"
+                        }`}
+                      >
+                        <Clock className="h-3 w-3 shrink-0" />
+                        {formatEta(r.eta_minutes, isDeliverable)}
                       </span>
+                      {isIncompatible && (
+                        <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                          {r.incompatible_reason || "Incompatible"}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </button>

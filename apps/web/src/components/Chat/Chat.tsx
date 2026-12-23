@@ -39,7 +39,7 @@ const DEMO_CHIPS: Array<{ label: string; prompt: string }> = [
 
 const VOICE_MODES: Array<{ mode: VoiceMode; label: string; title: string }> = [
   { mode: "en", label: "EN", title: "English (en-IN)" },
-  { mode: "hi", label: "HI", title: "हिन्दी (hi-IN)" },
+  { mode: "hi", label: "Hinglish", title: "Hinglish / हिन्दी (hi-IN)" },
   { mode: "te", label: "TE (తెలుగు)", title: "తెలుగు (te-IN)" },
   { mode: "tenglish", label: "Tenglish", title: "Tenglish (phonetic / te-IN)" },
 ];
@@ -304,7 +304,7 @@ export function Chat({ messages, busy, preferences, onSend, onResetChat }: ChatP
             </button>
           ))}
           <span className="mx-0.5 h-3.5 w-px shrink-0 bg-slate-200" />
-          {DEMO_CHIPS.map((chip) => (
+          {messages.length > 0 && DEMO_CHIPS.map((chip) => (
             <button key={chip.label} type="button" disabled={busy} onClick={() => onSend(chip.prompt)} className="shrink-0 rounded-full border border-slate-200 bg-[#F7F7F9] px-3 py-1 text-[11px] font-medium text-slate-700 transition hover:border-[#FC8019] hover:bg-[#FFF4EB] hover:text-[#FC8019] disabled:opacity-50">{chip.label}</button>
           ))}
           {messages.length > 0 && (
@@ -333,8 +333,8 @@ export function Chat({ messages, busy, preferences, onSend, onResetChat }: ChatP
               }
               setTtsEnabled((v) => !v);
             }}
-            title={ttsEnabled ? "Auto-speak ON (click to mute)" : "Auto-speak replies aloud"}
-            className={`rounded-xl border p-2.5 transition ${ttsEnabled ? "border-[#FC8019] bg-[#FFF4EB] text-[#FC8019]" : "border-slate-200 bg-[#F7F7F9] text-slate-500 hover:text-[#1A1D23]"}`}
+            title={ttsEnabled ? "Voice replies: On — click to mute" : "Voice replies: Off — click to enable"}
+            className={`rounded-xl border p-2.5 transition ${ttsEnabled ? "border-[#FC8019] bg-[#FC8019] text-white shadow-sm ring-2 ring-[#FC8019]/25" : "border-slate-200 bg-[#F7F7F9] text-slate-400 hover:text-[#1A1D23]"}`}
           >
             {ttsEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
           </button>

@@ -13,7 +13,7 @@ const DIETS: Diet[] = ["veg", "jain", "eggetarian", "nonveg"];
 
 interface AuthScreenProps {
   initialError?: string | null;
-  onAuthenticated: (session: { token: string; user_id: string; profile: Profile }) => void;
+  onAuthenticated: (session: { token: string; user_id: string; profile: Profile; meta?: { name: string; email: string | null; isDemo: boolean } }) => void;
 }
 
 export function AuthScreen({ initialError, onAuthenticated }: AuthScreenProps) {
@@ -51,7 +51,7 @@ export function AuthScreen({ initialError, onAuthenticated }: AuthScreenProps) {
     try {
       if (mode === "login") {
         const res = await loginApi({ email: trimmedEmail, password });
-        onAuthenticated(res);
+        onAuthenticated({ ...res, meta: { name: trimmedEmail.split('@')[0] || 'Account', email: trimmedEmail, isDemo: false } });
       } else {
         if (password.length < 8) {
           setError("Password must be at least 8 characters long.");
@@ -69,7 +69,7 @@ export function AuthScreen({ initialError, onAuthenticated }: AuthScreenProps) {
           allergens,
           default_budget: Number.isFinite(parsedBudget) && parsedBudget > 0 ? Math.round(parsedBudget) : null,
         });
-        onAuthenticated(res);
+        onAuthenticated({ ...res, meta: { name: name.trim() || trimmedEmail.split('@')[0] || 'Twiggy User', email: trimmedEmail, isDemo: false } });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed. Please try again.");
@@ -89,7 +89,7 @@ export function AuthScreen({ initialError, onAuthenticated }: AuthScreenProps) {
         budget: 500,
         address: "Indiranagar, Bengaluru",
       });
-      onAuthenticated(res);
+      onAuthenticated({ ...res, meta: { name: 'Demo Account', email: null, isDemo: true } });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start demo account. Please retry.");
     } finally {

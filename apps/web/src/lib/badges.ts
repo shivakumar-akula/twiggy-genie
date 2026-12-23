@@ -19,6 +19,11 @@ export function getGuardrailBadge(code: string, detail?: Record<string, unknown>
         label: "Blocked: diet",
         className: "bg-rose-50 text-rose-700 border-rose-200",
       };
+    case "OUT_OF_DELIVERY_RANGE":
+      return {
+        label: "Not deliverable",
+        className: "bg-amber-50 text-amber-800 border-amber-200",
+      };
     case "RESTAURANT_CLOSED":
       return {
         label: "Closed",

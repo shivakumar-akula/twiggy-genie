@@ -16,6 +16,7 @@ const DEFAULT_CENTER: LatLng = CITY_CENTERS.bengaluru!;
 const EARTH_RADIUS_KM = 6371;
 const AVG_SPEED_KMH = 25;
 const HANDOFF_BUFFER_MIN = 5;
+export const MAX_DELIVERY_RADIUS_KM = 15;
 
 function toRadians(deg: number): number {
   return (deg * Math.PI) / 180;
@@ -57,4 +58,17 @@ export function calculateEtaMinutes(
   const distKm = haversineKm(userLat, userLng, restLat, restLng);
   const travelMin = Math.ceil((distKm / AVG_SPEED_KMH) * 60);
   return prepTimeMin + travelMin + HANDOFF_BUFFER_MIN;
+}
+
+export function calculateDistanceKm(
+  userLat: number,
+  userLng: number,
+  restLat: number,
+  restLng: number,
+): number {
+  return Math.round(haversineKm(userLat, userLng, restLat, restLng) * 100) / 100;
+}
+
+export function isDeliverableDistance(distanceKm: number): boolean {
+  return distanceKm <= MAX_DELIVERY_RADIUS_KM;
 }
