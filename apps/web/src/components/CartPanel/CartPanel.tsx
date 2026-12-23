@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock, History, MapPin, Minus, Plus, ShieldCheck, ShoppingBag, Trash2, XCircle } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CheckCircle2, Clock, History, Lock, MapPin, Minus, Plus, ShieldCheck, ShoppingBag, Trash2, XCircle } from "lucide-react";
 import type { CartView, OrderSnapshot, PreviewOrderResponse } from "../../lib/api";
 
 const ORDER_STAGES = [
@@ -41,11 +41,34 @@ interface CartPanelProps {
 
 export function CartPanel({ cart, preview, activeOrder, orders, deliveryAddress, actionBusy, onSetQty, onClearCart, onPreview, onPlace, onCancelOrder, onSelectOrder }: CartPanelProps) {
   const [highValueAck, setHighValueAck] = useState(false);
+  const [remainingSec, setRemainingSec] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!preview?.expires_at) {
+      setRemainingSec(null);
+      return;
+    }
+    const update = () => {
+      const diff = Math.max(0, Math.floor((new Date(preview.expires_at).getTime() - Date.now()) / 1000));
+      setRemainingSec(diff);
+    };
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [preview?.expires_at]);
+
+  const isExpired = remainingSec === 0;
+  const countdownText =
+    remainingSec === null
+      ? "5:00"
+      : isExpired
+        ? "Expired — preview again"
+        : `Expires in ${Math.floor(remainingSec / 60)}:${String(remainingSec % 60).padStart(2, "0")}`;
   const hasItems = Boolean(cart && cart.items.length > 0 && cart.restaurant);
   const currentStageIdx = activeOrder && activeOrder.status !== "CANCELLED" ? ORDER_STAGES.findIndex((s) => s.key === activeOrder.status) : -1;
 
   return (
-    <div className="flex h-full flex-col gap-5 overflow-y-auto bg-[#F7F7F9] p-5">
+    <div className="flex h-full min-h-0 flex-col gap-5 overflow-y-auto bg-[#F7F7F9] px-5 pb-6 pt-5">
       <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
         <div className="mb-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -94,7 +117,7 @@ export function CartPanel({ cart, preview, activeOrder, orders, deliveryAddress,
             <div className="flex items-center justify-between border-t border-slate-200 pt-3">
               <div>
                 <p className="text-xs font-semibold text-[#1A1D23]">To Pay</p>
-                {cart!.eta_minutes && <p className="inline-flex items-center gap-1 text-[11px] text-slate-500 tabular-nums"><Clock className="h-3 w-3" /> Est. {cart!.eta_minutes} mins</p>}
+                {cart!.eta_minutes && <p className="inline-flex items-center gap-1 text-[11px] text-slate-500 tabular-nums"><Clock className="h-3 w-3" /> Est. {cart!.eta_minutes} min</p>}
               </div>
               <span className="text-lg font-extrabold text-[#1A1D23] tabular-nums">₹{cart!.total_inr.toFixed(0)}</span>
             </div>
@@ -106,12 +129,17 @@ export function CartPanel({ cart, preview, activeOrder, orders, deliveryAddress,
             )}
 
             {preview && (
-              <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3">
+              <div className={`space-y-2.5 rounded-xl border p-3 ${isExpired ? "border-rose-200 bg-rose-50" : "border-emerald-200 bg-emerald-50/70"}`}>
                 <div className="flex items-start gap-2">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                  <div className="text-xs text-amber-900">
-                    <p className="font-bold">Hash-bound preview locked (5 min)</p>
-                    <p className="font-mono text-[10px] text-amber-700 tabular-nums">₹{preview.total_inr.toFixed(0)} · ETA {preview.eta_minutes}m · #{preview.confirmation_id.slice(0, 8)}</p>
+                  <Lock className={`mt-0.5 h-4 w-4 shrink-0 ${isExpired ? "text-rose-600" : "text-emerald-600"}`} />
+                  <div className={`text-xs ${isExpired ? "text-rose-900" : "text-emerald-950"}`}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-bold">Hash-bound preview locked</p>
+                      <span className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums ${isExpired ? "bg-rose-100 text-rose-700" : "bg-cyan-100 text-cyan-800"}`}>
+                        {countdownText}
+                      </span>
+                    </div>
+                    <p className={`font-mono text-[10px] tabular-nums ${isExpired ? "text-rose-700" : "text-emerald-800"}`}>₹{preview.total_inr.toFixed(0)} · ETA {preview.eta_minutes} min · #{preview.confirmation_id.slice(0, 8)}</p>
                   </div>
                 </div>
                 {/* Safety Shield Card */}
@@ -131,7 +159,7 @@ export function CartPanel({ cart, preview, activeOrder, orders, deliveryAddress,
                     <span>High-value check (&gt; ₹2,000): I explicitly confirm placing this <strong>₹{preview.total_inr.toFixed(0)}</strong> order.</span>
                   </label>
                 )}
-                <button type="button" disabled={actionBusy || (preview.requires_high_value_ack && !highValueAck)} onClick={() => onPlace(preview.confirmation_id, highValueAck)} className="w-full rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40">
+                <button type="button" disabled={actionBusy || isExpired || (preview.requires_high_value_ack && !highValueAck)} onClick={() => onPlace(preview.confirmation_id, highValueAck)} className="w-full rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40">
                   Confirm &amp; Place Order
                 </button>
               </div>

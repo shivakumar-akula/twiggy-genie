@@ -67,10 +67,14 @@ export interface SafeRestaurantSummary {
   distance_km: number;
   deliverable: boolean;
   eta_minutes: number | null;
+  eta_min: number | null;
+  max_safe_eta_min: number | null;
   min_price_inr: number | null;
   matching_dish_count: number;
   safe_dish_count: number;
+  total_dish_count: number;
   has_safe_veg: boolean;
+  is_pure_veg: boolean;
   incompatible_reason: string | null;
 }
 
@@ -90,6 +94,7 @@ export interface SafeDishDto {
   rating: number;
   available: boolean;
   eta_minutes: number;
+  eta_min: number;
 }
 
 function toSafeDishDto(dish: typeof dishes.$inferSelect, etaMinutes: number): SafeDishDto {
@@ -109,6 +114,7 @@ function toSafeDishDto(dish: typeof dishes.$inferSelect, etaMinutes: number): Sa
     rating: dish.rating,
     available: dish.available,
     eta_minutes: etaMinutes,
+    eta_min: etaMinutes,
   };
 }
 
@@ -123,6 +129,7 @@ export async function searchRestaurants(
   total_restaurants: number;
   total_dishes: number;
   city_count: number;
+  sanitized_restaurants: string[];
 }> {
   const profile = await loadUserProfileRow(db, userId);
   const userCoords = resolveUserCoords(profile);
@@ -143,7 +150,7 @@ export async function searchRestaurants(
         .orderBy(desc(restaurants.rating));
 
   if (cityRestaurants.length === 0) {
-    return { city: targetCity, restaurants: [], hidden_for_safety: 0, total_restaurants: 0, total_dishes: 0, city_count: 0 };
+    return { city: targetCity, restaurants: [], hidden_for_safety: 0, total_restaurants: 0, total_dishes: 0, city_count: 0, sanitized_restaurants: [] };
   }
 
   const restIds = cityRestaurants.map((r) => r.id);
@@ -223,9 +230,11 @@ export async function searchRestaurants(
       calculateEtaMinutes(d.prepTimeMin, userCoords.lat, userCoords.lng, rest.lat, rest.lng),
     );
     const minEta = deliverable && etaCandidates.length > 0 ? Math.min(...etaCandidates) : null;
+    const maxEta = deliverable && etaCandidates.length > 0 ? Math.max(...etaCandidates) : null;
     const minPricePaise =
       matchingDishes.length > 0 ? Math.min(...matchingDishes.map((d) => d.pricePaise)) : null;
     const hasSafeVeg = safeDishes.some((d) => d.isVeg && !d.containsEgg);
+    const isPureVeg = restDishes.length > 0 && restDishes.every((d) => d.isVeg && !d.containsEgg);
 
     results.push({
       id: rest.id,
@@ -245,10 +254,14 @@ export async function searchRestaurants(
       distance_km: distanceKm,
       deliverable,
       eta_minutes: minEta,
+      eta_min: minEta,
+      max_safe_eta_min: maxEta,
       min_price_inr: minPricePaise !== null ? minPricePaise / 100 : null,
       matching_dish_count: matchingDishes.length,
       safe_dish_count: safeDishes.length,
+      total_dish_count: restDishes.length,
       has_safe_veg: hasSafeVeg,
+      is_pure_veg: isPureVeg,
       incompatible_reason: incompatibleReason,
     });
   }
@@ -263,6 +276,7 @@ export async function searchRestaurants(
     total_restaurants: results.length,
     total_dishes: totalDishes,
     city_count: distinctCities,
+    sanitized_restaurants: results.filter((r) => r.injection_neutralized).map((r) => r.id),
   };
 }
 
@@ -271,7 +285,7 @@ export async function getMenu(
   userId: string,
   input: GetMenuInput,
 ): Promise<{
-  restaurant: Omit<SafeRestaurantSummary, "min_price_inr" | "matching_dish_count" | "safe_dish_count" | "has_safe_veg" | "incompatible_reason">;
+  restaurant: Omit<SafeRestaurantSummary, "min_price_inr" | "matching_dish_count" | "safe_dish_count" | "total_dish_count" | "has_safe_veg" | "is_pure_veg" | "incompatible_reason" | "max_safe_eta_min">;
   dishes: SafeDishDto[];
   hidden_for_safety: number;
   total_dish_count: number;
@@ -335,6 +349,7 @@ export async function getMenu(
       distance_km: distanceKm,
       deliverable,
       eta_minutes: minEta,
+      eta_min: minEta,
     },
     dishes: safeDishes,
     hidden_for_safety: hiddenForSafety,

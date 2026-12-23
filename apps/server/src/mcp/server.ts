@@ -84,10 +84,14 @@ const restaurantSummarySchema = z.object({
   distance_km: z.number().optional(),
   deliverable: z.boolean().optional(),
   eta_minutes: z.number().nullable(),
+  eta_min: z.number().nullable().optional(),
+  max_safe_eta_min: z.number().nullable().optional(),
   min_price_inr: z.number().nullable(),
   matching_dish_count: z.number(),
   safe_dish_count: z.number().optional(),
+  total_dish_count: z.number().optional(),
   has_safe_veg: z.boolean().optional(),
+  is_pure_veg: z.boolean().optional(),
   incompatible_reason: z.string().nullable().optional(),
 });
 
@@ -109,6 +113,7 @@ const restaurantMenuHeaderSchema = z.object({
   distance_km: z.number().optional(),
   deliverable: z.boolean().optional(),
   eta_minutes: z.number().nullable(),
+  eta_min: z.number().nullable().optional(),
 });
 
 const dishSchema = z.object({
@@ -127,6 +132,7 @@ const dishSchema = z.object({
   rating: z.number(),
   available: z.boolean(),
   eta_minutes: z.number(),
+  eta_min: z.number().optional(),
 });
 
 const cartItemSchema = z.object({
@@ -227,6 +233,7 @@ export function createTwiggyMcpServer(db: DbClient, userId: string): McpServer {
         total_restaurants: z.number().optional(),
         total_dishes: z.number().optional(),
         city_count: z.number().optional(),
+        sanitized_restaurants: z.array(z.string()).optional(),
       }),
     },
     async (args) => {
@@ -323,6 +330,7 @@ export function createTwiggyMcpServer(db: DbClient, userId: string): McpServer {
         total_paise: z.number(),
         total_inr: z.number(),
         eta_minutes: z.number(),
+        eta_min: z.number().optional(),
         requires_high_value_ack: z.boolean(),
         warnings: z.array(z.string()),
       }),

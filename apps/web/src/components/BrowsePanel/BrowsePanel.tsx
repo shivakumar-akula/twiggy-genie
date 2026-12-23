@@ -23,6 +23,7 @@ interface BrowsePanelProps {
   onAddDish: (restaurantId: string, dishId: string) => void;
   onSetQty: (restaurantId: string, dishId: string, qty: number) => void;
   onOpenProfile: () => void;
+  onSanitizedIds?: (ids: string[]) => void;
 }
 
 function DietDot({ isVeg, containsEgg }: { isVeg: boolean; containsEgg: boolean }) {
@@ -75,6 +76,7 @@ export function BrowsePanel({
   onAddDish,
   onSetQty,
   onOpenProfile,
+  onSanitizedIds,
 }: BrowsePanelProps) {
   const [query, setQuery] = useState("");
   const [cityFilter, setCityFilter] = useState<string>(userCity || "Bengaluru");
@@ -128,6 +130,9 @@ export function BrowsePanel({
         .then((res) => {
           if (cancelled) return;
           setRestaurants(res.restaurants);
+          if (onSanitizedIds && Array.isArray(res.sanitized_restaurants) && res.sanitized_restaurants.length > 0) {
+            onSanitizedIds(res.sanitized_restaurants);
+          }
         })
         .catch((err: Error) => {
           if (!cancelled) setError(err.message);
@@ -358,6 +363,9 @@ export function BrowsePanel({
   const safeRestaurants = restaurants.filter((r) => (r.safe_dish_count ?? r.matching_dish_count) > 0);
   const incompatibleRestaurants = restaurants.filter((r) => (r.safe_dish_count ?? r.matching_dish_count) === 0);
   const visibleRestaurants = showIncompatible ? [...safeRestaurants, ...incompatibleRestaurants] : safeRestaurants;
+  const totalDishCount = restaurants.reduce((sum, r) => sum + (r.total_dish_count ?? 25), 0);
+  const totalSafeDishes = restaurants.reduce((sum, r) => sum + (r.safe_dish_count ?? r.matching_dish_count), 0);
+  const totalHiddenDishes = Math.max(0, totalDishCount - totalSafeDishes);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-[#F7F7F9]">
@@ -471,8 +479,11 @@ export function BrowsePanel({
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span className="inline-flex items-center gap-1.5 font-medium tabular-nums">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-            Showing <strong className="text-[#1A1D23]">{safeRestaurants.length}</strong> safe for you ·{" "}
-            <strong className="text-[#1A1D23]">{incompatibleRestaurants.length}</strong> hidden for safety
+            Showing <strong className="text-[#1A1D23]">{safeRestaurants.length}</strong> restaurant{safeRestaurants.length === 1 ? "" : "s"} ·{" "}
+            <strong className="text-[#1A1D23]">{totalHiddenDishes}</strong> of <strong className="text-[#1A1D23]">{totalDishCount}</strong> dishes hidden for your diet/allergens
+            {incompatibleRestaurants.length > 0 && (
+              <> · <strong className="text-[#1A1D23]">{incompatibleRestaurants.length}</strong> restaurant{incompatibleRestaurants.length === 1 ? "" : "s"} hidden</>
+            )}
           </span>
           {hasActiveFilter && (
             <button
@@ -572,9 +583,16 @@ export function BrowsePanel({
                   </div>
 
                   <div className="p-4">
-                    <div className="flex items-center gap-2">
-                      <DietDot isVeg={isVegSafeCard || (r.has_safe_veg === true && diet === "veg")} containsEgg={false} />
-                      <h3 className="truncate text-[15px] font-bold text-[#1A1D23] transition group-hover:text-[#FC8019]">{r.name}</h3>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        {r.is_pure_veg && <DietDot isVeg={true} containsEgg={false} />}
+                        <h3 className="truncate text-[15px] font-bold text-[#1A1D23] transition group-hover:text-[#FC8019]">{r.name}</h3>
+                      </div>
+                      {r.is_pure_veg ? (
+                        <span className="shrink-0 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">Pure Veg</span>
+                      ) : r.has_safe_veg ? (
+                        <span className="shrink-0 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9px] font-semibold text-slate-600">Veg options</span>
+                      ) : null}
                     </div>
 
                     <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-slate-500">

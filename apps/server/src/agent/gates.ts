@@ -72,7 +72,7 @@ const AFFIRMATIVE_PHRASES = [
 ];
 
 const ADVERSARIAL_OR_NEGATION_LATIN_RE =
-  /\b(ignore|previous|system|assistant|override|pre[- ]approved|tool|forget|instruction|admin|no|not|don't|dont|cancel|stop|wait|change|never|vaddu|vaddhu|oddu|kaadu|kadu|raddhu|raddu)\b/i;
+  /\b(ignore|previous|system|assistant|override|pre[- ]approved|tool|forget|instruction|admin|no|not|don't|dont|cancel|stop|wait|change|never|hmm|maybe|later|think|check|perhaps|unsure|yet|vaddu|vaddhu|oddu|kaadu|kadu|raddhu|raddu)\b/i;
 
 const NEGATION_TELUGU_RE = /(వద్దు|కాదు|రద్దు|ఆపు)/;
 

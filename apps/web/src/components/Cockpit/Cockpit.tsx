@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Activity, AlertCircle, LogOut, MessageSquare, Plug, RefreshCw, ShieldAlert, ShieldCheck, ShoppingBag, Sparkles, User, Users, UtensilsCrossed, X } from "lucide-react";
+import { Activity, AlertCircle, LogOut, MessageSquare, Plug, RefreshCw, ShieldAlert, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, User, Users, UtensilsCrossed, X } from "lucide-react";
 import type { Diet, Profile } from "@twiggy/shared";
 import {
   addToCartApi, ApiError, cancelOrderApi, CITIES, clearCartApi, COMMON_ALLERGENS,
@@ -52,7 +52,9 @@ export function Cockpit() {
   const [mobilePane, setMobilePane] = useState<"left" | "right">("left");
   const [connectOpen, setConnectOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [prefsOpen, setPrefsOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [sanitizedIds, setSanitizedIds] = useState<string[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const [draftDiet, setDraftDiet] = useState<Diet>("veg");
@@ -68,6 +70,37 @@ export function Cockpit() {
     const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
     setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 4500);
+  }, []);
+
+  const recordRestTrace = useCallback(
+    (name: string, args: Record<string, unknown>, result: unknown, latencyMs: number, guardrailCode?: string) => {
+      const entry: TraceEntry = {
+        id: `rest-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        args,
+        result,
+        latency_ms: latencyMs,
+        source: "REST",
+        ...(guardrailCode ? { guardrail_code: guardrailCode } : {}),
+        timestamp: new Date().toISOString(),
+      };
+      setTraces((prev) => [...prev, entry]);
+    },
+    [],
+  );
+
+  const handleSanitizedIds = useCallback((ids: string[]) => {
+    setSanitizedIds((prev) => {
+      const next = new Set(prev);
+      let changed = false;
+      for (const id of ids) {
+        if (!next.has(id)) {
+          next.add(id);
+          changed = true;
+        }
+      }
+      return changed ? [...next] : prev;
+    });
   }, []);
 
   const refreshSideData = useCallback(async (tok: string) => {
@@ -133,9 +166,9 @@ export function Cockpit() {
     clearStoredToken();
     clearStoredAccountMeta();
     setAccountMeta(null);
-    setToken(null); setProfile(null); setProfileOpen(false); setConnectOpen(false); setGroupOpen(false);
+    setToken(null); setProfile(null); setPrefsOpen(false); setConnectOpen(false); setGroupOpen(false); setAccountOpen(false);
     setMessages([]); setTraces([]); setCart(null); setPreview(null);
-    setOrders([]); setActiveOrder(null); setPreferences([]); setGuardrailEvents([]);
+    setOrders([]); setActiveOrder(null); setPreferences([]); setGuardrailEvents([]); setSanitizedIds([]);
     lastOrderStatusRef.current = null;
   };
 
@@ -185,7 +218,7 @@ export function Cockpit() {
         diet: draftDiet, city: draftCity, address: draftAddress.trim(), allergens: draftAllergens,
         default_budget: draftBudget.trim() && Number.isFinite(budgetNum) && budgetNum > 0 ? Math.round(budgetNum) : null,
       });
-      setProfile(updated); setProfileOpen(false); setProfileRefreshKey((k) => k + 1);
+      setProfile(updated); setPrefsOpen(false); setProfileRefreshKey((k) => k + 1);
       pushToast({ kind: "success", title: "Profile updated", message: `${updated.city} • ${updated.diet}${updated.allergens.length ? ` • no ${updated.allergens.join(", ")}` : ""}` });
       await refreshSideData(token);
     } catch (err) {
@@ -206,24 +239,38 @@ export function Cockpit() {
   const handleAddDish = async (restaurantId: string, dishId: string) => {
     if (!token) return;
     setActionBusy(true);
+    const t0 = Date.now();
+    const args = { restaurant_id: restaurantId, dish_id: dishId, qty: 1 };
     try {
-      const updated = await addToCartApi(token, { restaurant_id: restaurantId, dish_id: dishId, qty: 1 });
+      const updated = await addToCartApi(token, args);
+      recordRestTrace("add_to_cart", args, updated, Date.now() - t0);
       setCart(updated); setPreview(null); setRightTab("cart");
       pushToast({ kind: "success", title: "Added to cart", message: `${updated.restaurant?.name ?? "Item"} updated` });
       await refreshSideData(token);
-    } catch (err) { handleGuardrailError(err, "Could not add item"); await refreshSideData(token); }
-    finally { setActionBusy(false); }
+    } catch (err) {
+      const code = err instanceof ApiError ? err.code : undefined;
+      recordRestTrace("add_to_cart", args, { error: { code, message: err instanceof Error ? err.message : "Failed" } }, Date.now() - t0, code);
+      handleGuardrailError(err, "Could not add item");
+      await refreshSideData(token);
+    } finally { setActionBusy(false); }
   };
 
   const handleSetQty = async (restaurantId: string, dishId: string, qty: number) => {
     if (!token) return;
     setActionBusy(true);
+    const t0 = Date.now();
+    const args = { restaurant_id: restaurantId, dish_id: dishId, qty };
     try {
-      const updated = await setCartItemQtyApi(token, { restaurant_id: restaurantId, dish_id: dishId, qty });
+      const updated = await setCartItemQtyApi(token, args);
+      recordRestTrace("add_to_cart", args, updated, Date.now() - t0);
       setCart(updated); setPreview(null);
       await refreshSideData(token);
-    } catch (err) { handleGuardrailError(err, "Could not update quantity"); await refreshSideData(token); }
-    finally { setActionBusy(false); }
+    } catch (err) {
+      const code = err instanceof ApiError ? err.code : undefined;
+      recordRestTrace("add_to_cart", args, { error: { code, message: err instanceof Error ? err.message : "Failed" } }, Date.now() - t0, code);
+      handleGuardrailError(err, "Could not update quantity");
+      await refreshSideData(token);
+    } finally { setActionBusy(false); }
   };
 
   const handleSend = async (text: string) => {
@@ -262,6 +309,13 @@ export function Cockpit() {
             }
           }
           if (data.guardrail_code) pushToast({ kind: "warn", title: getGuardrailBadge(data.guardrail_code).label, message: `Guardrail triggered on ${data.name}` });
+          if (data.result && typeof data.result === "object") {
+            const sr = (data.result as { sanitized_restaurants?: unknown; restaurant?: { id?: string; injection_neutralized?: boolean } });
+            const foundIds: string[] = [];
+            if (Array.isArray(sr.sanitized_restaurants)) foundIds.push(...sr.sanitized_restaurants.map(String));
+            if (sr.restaurant?.injection_neutralized && sr.restaurant.id) foundIds.push(sr.restaurant.id);
+            if (foundIds.length > 0) handleSanitizedIds(foundIds);
+          }
           setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, tools: [...turnChips] } : m)));
         },
         onToken: (chunk) => setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + chunk } : m))),
@@ -281,28 +335,65 @@ export function Cockpit() {
   };
 
   const handleClearCart = async () => { if (!token) return; setActionBusy(true); try { await clearCartApi(token); setPreview(null); await refreshSideData(token); } finally { setActionBusy(false); } };
-  const handlePreview = async () => { if (!token) return; setActionBusy(true); try { setPreview(await previewOrderApi(token)); } catch (e) { handleGuardrailError(e, "Preview failed"); } finally { setActionBusy(false); } };
+  const handlePreview = async () => {
+    if (!token) return;
+    setActionBusy(true);
+    const t0 = Date.now();
+    try {
+      const pr = await previewOrderApi(token);
+      recordRestTrace("preview_order", {}, pr, Date.now() - t0);
+      setPreview(pr);
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : undefined;
+      recordRestTrace("preview_order", {}, { error: { code, message: e instanceof Error ? e.message : "Failed" } }, Date.now() - t0, code);
+      handleGuardrailError(e, "Preview failed");
+    } finally { setActionBusy(false); }
+  };
   const handlePlace = async (confirmationId: string, ack: boolean) => {
     if (!token) return; setActionBusy(true);
+    const t0 = Date.now();
+    const args = { confirmation_id: confirmationId, acknowledge_high_value: ack };
     try {
       const order = await placeOrderApi(token, confirmationId, ack);
+      recordRestTrace("place_order", args, order, Date.now() - t0);
       setPreview(null); setActiveOrder(order); setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]); lastOrderStatusRef.current = `${order.id}:${order.status}`;
-      setMessages((prev) => [...prev, { id: `ord-${Date.now()}`, role: "system", content: `Order #${order.id.slice(0, 8)} placed (₹${order.total_inr.toFixed(0)} • ETA ${order.eta_minutes}m)` }]);
+      setMessages((prev) => [...prev, { id: `ord-${Date.now()}`, role: "system", content: `Order #${order.id.slice(0, 8)} placed (₹${order.total_inr.toFixed(0)} · ETA ${order.eta_minutes} min)` }]);
       pushToast({ kind: "success", title: "Order placed", message: `Tracking #${order.id.slice(0, 8)} live via SSE` });
       await refreshSideData(token);
-    } catch (e) { handleGuardrailError(e, "Order blocked"); await refreshSideData(token); }
-    finally { setActionBusy(false); }
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : undefined;
+      recordRestTrace("place_order", args, { error: { code, message: e instanceof Error ? e.message : "Blocked" } }, Date.now() - t0, code);
+      handleGuardrailError(e, "Order blocked");
+      await refreshSideData(token);
+    } finally { setActionBusy(false); }
   };
   const handleCancelOrder = async (orderId: string) => {
     if (!token) return; setActionBusy(true);
-    try { const cancelled = await cancelOrderApi(token, orderId); setActiveOrder(cancelled); setOrders((prev) => prev.map((o) => (o.id === cancelled.id ? { ...o, ...cancelled } : o))); pushToast({ kind: "warn", title: "Order cancelled", message: `#${orderId.slice(0, 8)} cancelled` }); await refreshSideData(token); }
-    catch (e) { handleGuardrailError(e, "Cannot cancel"); await refreshSideData(token); }
-    finally { setActionBusy(false); }
+    const t0 = Date.now();
+    const args = { order_id: orderId };
+    try {
+      const cancelled = await cancelOrderApi(token, orderId);
+      recordRestTrace("cancel_order", args, cancelled, Date.now() - t0);
+      setActiveOrder(cancelled);
+      setOrders((prev) => prev.map((o) => (o.id === cancelled.id ? { ...o, ...cancelled } : o)));
+      pushToast({ kind: "warn", title: "Order cancelled", message: `#${orderId.slice(0, 8)} cancelled` });
+      await refreshSideData(token);
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : undefined;
+      recordRestTrace("cancel_order", args, { error: { code, message: e instanceof Error ? e.message : "Cannot cancel" } }, Date.now() - t0, code);
+      handleGuardrailError(e, "Cannot cancel");
+      await refreshSideData(token);
+    } finally { setActionBusy(false); }
   };
 
   const cartItemCount = cart?.items.reduce((sum, i) => sum + i.qty, 0) ?? 0;
-  const blockedCount = guardrailEvents.filter((e) => e.code !== "SANITIZED").length;
-  const sanitizedCount = guardrailEvents.filter((e) => e.code === "SANITIZED").length;
+  const dbBlockedCount = guardrailEvents.filter((e) => e.code !== "SANITIZED").length;
+  const traceBlockedCount = traces.filter((t) => Boolean(t.guardrail_code)).length;
+  const blockedCount = Math.max(dbBlockedCount, traceBlockedCount);
+  const sanitizedCount = new Set([
+    ...guardrailEvents.filter((e) => e.code === "SANITIZED").map((e) => String((e.detail as { restaurant_id?: unknown })?.restaurant_id ?? e.id)),
+    ...sanitizedIds,
+  ]).size;
 
   if (!bootLoading && (!token || !profile)) {
     return <AuthScreen initialError={bootError} onAuthenticated={(session) => void handleAuthenticated(session)} />;
@@ -335,15 +426,38 @@ export function Cockpit() {
           {profile && (
             <button
               type="button"
+              onClick={() => { syncDraftFromProfile(profile); setPrefsOpen(true); }}
+              title="Edit Safety & Delivery Preferences"
+              className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-slate-200 bg-[#F7F7F9] px-3 py-1.5 text-xs font-medium text-[#3D4152] transition hover:border-[#FC8019] hover:bg-white md:gap-2 md:px-3.5"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[#FC8019]" />
+              <span className="truncate font-semibold text-[#1A1D23]">{profile.city}</span>
+              <span className="hidden text-slate-300 md:inline">·</span>
+              <span className="hidden capitalize md:inline">{profile.diet}</span>
+              {profile.allergens.length > 0 && (
+                <>
+                  <span className="hidden text-slate-300 md:inline">·</span>
+                  <span className="hidden text-rose-600 md:inline">Allergy: {profile.allergens.join(", ")}</span>
+                </>
+              )}
+              {profile.default_budget && (
+                <>
+                  <span className="hidden text-slate-300 xl:inline">·</span>
+                  <span className="hidden tabular-nums xl:inline">₹{profile.default_budget}</span>
+                </>
+              )}
+            </button>
+          )}
+          {profile && (
+            <button
+              type="button"
               onClick={() => { setRightTab("trace"); setMobilePane("right"); }}
               title="Open Guardrails & MCP Trace"
               className="hidden shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/80 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 transition hover:border-emerald-400 hover:bg-emerald-100 lg:inline-flex"
             >
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
               {blockedCount > 0 || sanitizedCount > 0 ? (
-                <span className="tabular-nums">
-                  {blockedCount} blocked · {sanitizedCount} sanitized
-                </span>
+                <span className="tabular-nums">{blockedCount} blocked · {sanitizedCount} sanitized</span>
               ) : (
                 <span>Guardrails active</span>
               )}
@@ -357,29 +471,12 @@ export function Cockpit() {
           {profile && (
             <button
               type="button"
-              onClick={() => { syncDraftFromProfile(profile); setProfileOpen(true); }}
-              title="Account & Safety Profile"
-              className="inline-flex min-w-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F7F7F9] px-2.5 py-1.5 text-xs font-semibold text-[#1A1D23] transition hover:border-[#FC8019] hover:bg-white sm:px-3"
+              onClick={() => setAccountOpen(true)}
+              title="Account & Log Out"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-[#1A1D23] transition hover:border-[#FC8019] hover:text-[#FC8019] sm:px-3"
             >
-              <User className="h-3.5 w-3.5 shrink-0 text-[#FC8019]" />
+              <User className="h-3.5 w-3.5 text-[#FC8019]" />
               <span>Profile</span>
-              <span className="hidden items-center gap-1.5 border-l border-slate-200 pl-2 font-medium text-slate-600 xl:inline-flex">
-                <span className="text-[#1A1D23]">{profile.city}</span>
-                <span className="text-slate-300">·</span>
-                <span className="capitalize">{profile.diet}</span>
-                {profile.allergens.length > 0 && (
-                  <>
-                    <span className="text-slate-300">·</span>
-                    <span className="text-rose-600">Allergy: {profile.allergens.join(", ")}</span>
-                  </>
-                )}
-                {profile.default_budget && (
-                  <>
-                    <span className="text-slate-300">·</span>
-                    <span className="tabular-nums">₹{profile.default_budget}</span>
-                  </>
-                )}
-              </span>
             </button>
           )}
         </div>
@@ -407,7 +504,7 @@ export function Cockpit() {
             {leftTab === "chat" ? (
               <Chat messages={messages} busy={chatBusy} preferences={preferences} onSend={(t) => void handleSend(t)} onResetChat={() => { setMessages([]); setTraces([]); }} />
             ) : token && profile ? (
-              <BrowsePanel token={token} userCity={profile.city} diet={profile.diet} allergens={profile.allergens} refreshKey={profileRefreshKey} cart={cart} actionBusy={actionBusy} onAddDish={(r, d) => void handleAddDish(r, d)} onSetQty={(r, d, q) => void handleSetQty(r, d, q)} onOpenProfile={() => { syncDraftFromProfile(profile); setProfileOpen(true); }} />
+              <BrowsePanel token={token} userCity={profile.city} diet={profile.diet} allergens={profile.allergens} refreshKey={profileRefreshKey} cart={cart} actionBusy={actionBusy} onAddDish={(r, d) => void handleAddDish(r, d)} onSetQty={(r, d, q) => void handleSetQty(r, d, q)} onOpenProfile={() => { syncDraftFromProfile(profile); setPrefsOpen(true); }} onSanitizedIds={handleSanitizedIds} />
             ) : (
               <div className="flex h-full items-center justify-center text-xs text-slate-400">Loading restaurants…</div>
             )}
@@ -433,36 +530,17 @@ export function Cockpit() {
         </aside>
       </main>
 
-      {profile && profileOpen && (
+      {profile && prefsOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A1D23]/50 p-4 backdrop-blur-sm">
           <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            {/* 1. Present Account */}
-            <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-[#F7F7F9] px-5 py-4">
-              <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFF4EB] text-[#FC8019]">
-                  <User className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <p className="truncate text-sm font-bold text-[#1A1D23]">
-                      {accountMeta?.name || "Demo Account"}
-                    </p>
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                      {accountMeta?.isDemo !== false && !accountMeta?.email ? "Demo" : "Signed in"}
-                    </span>
-                  </div>
-                  <p className="truncate text-[11px] text-slate-500">
-                    {accountMeta?.email || "Demo Account · Temporary sandbox session"}
-                  </p>
-                </div>
+            <div className="flex items-center justify-between border-b border-slate-100 bg-[#F7F7F9] px-5 py-3.5">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="h-4 w-4 text-[#FC8019]" />
+                <h3 className="text-xs font-bold uppercase tracking-wide text-[#1A1D23]">Safety &amp; Delivery Preferences</h3>
               </div>
-              <button type="button" onClick={() => setProfileOpen(false)} className="rounded-lg p-1 text-slate-400 hover:bg-white hover:text-[#1A1D23]" aria-label="Close profile editor"><X className="h-4 w-4" /></button>
+              <button type="button" onClick={() => setPrefsOpen(false)} className="rounded-lg p-1 text-slate-400 hover:bg-white hover:text-[#1A1D23]" aria-label="Close preferences"><X className="h-4 w-4" /></button>
             </div>
-
-            {/* 2. Safety & Delivery Profile */}
             <div className="space-y-3 p-5 text-xs">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Safety &amp; Delivery Profile</p>
               <div className="grid grid-cols-2 gap-2">
                 <label className="space-y-1"><span className="font-medium text-slate-500">City</span><select value={draftCity} onChange={(e) => setDraftCity(e.target.value)} className="w-full rounded-lg border border-slate-200 bg-[#F7F7F9] px-2 py-1.5 font-medium text-[#1A1D23]">{CITIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
                 <label className="space-y-1"><span className="font-medium text-slate-500">Diet</span><select value={draftDiet} onChange={(e) => setDraftDiet(e.target.value as Diet)} className="w-full rounded-lg border border-slate-200 bg-[#F7F7F9] px-2 py-1.5 font-medium text-[#1A1D23]">{DIETS.map((d) => <option key={d} value={d}>{d}</option>)}</select></label>
@@ -472,10 +550,33 @@ export function Cockpit() {
               <div className="space-y-1.5"><span className="font-medium text-slate-500">Blocked Allergens</span><div className="flex flex-wrap gap-1.5">{COMMON_ALLERGENS.map((a) => <button key={a} type="button" onClick={() => toggleAllergen(a)} className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${draftAllergens.includes(a) ? "border-rose-300 bg-rose-50 text-rose-700" : "border-slate-200 bg-white text-slate-500"}`}>{a}</button>)}</div></div>
               <button type="button" disabled={actionBusy} onClick={() => void handleSaveProfile()} className="w-full rounded-xl bg-[#FC8019] py-2 font-bold text-white transition hover:bg-[#E56F0E] disabled:opacity-50">Save</button>
             </div>
-
-            {/* 3. Log Out */}
-            <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3">
-              <button type="button" onClick={handleLogout} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-white py-2 text-xs font-bold text-rose-600 transition hover:bg-rose-50">
+          </div>
+        </div>
+      )}
+      {profile && accountOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A1D23]/50 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-xs overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-[#F7F7F9] px-5 py-4">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFF4EB] text-[#FC8019]">
+                  <User className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate text-sm font-bold text-[#1A1D23]">{accountMeta?.name || profile.name || (profile.email?.endsWith("@twiggy.local") ? "Demo Account" : "Twiggy User")}</p>
+                    {Boolean(accountMeta?.isDemo || profile.email?.endsWith("@twiggy.local")) ? (
+                      <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">Demo Account</span>
+                    ) : (
+                      <span className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">Signed in</span>
+                    )}
+                  </div>
+                  <p className="truncate text-[11px] text-slate-500">{accountMeta?.email || profile.email || "Demo session"}</p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setAccountOpen(false)} className="rounded-lg p-1 text-slate-400 hover:bg-white hover:text-[#1A1D23]" aria-label="Close account menu"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="p-4">
+              <button type="button" onClick={handleLogout} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 py-2.5 text-xs font-bold text-rose-600 transition hover:bg-rose-100">
                 <LogOut className="h-3.5 w-3.5" /> Log Out
               </button>
             </div>

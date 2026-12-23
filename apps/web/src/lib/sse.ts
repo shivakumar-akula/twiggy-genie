@@ -12,6 +12,7 @@ export interface TraceEntry {
   result?: unknown;
   latency_ms?: number;
   guardrail_code?: string;
+  source?: "MCP" | "REST";
   timestamp: string;
 }
 

@@ -41,6 +41,8 @@ export const ProfileSchema = z.object({
   diet: DietSchema,
   allergens: z.array(z.string()),
   default_budget: z.number().int().nullable(),
+  name: z.string().optional(),
+  email: z.string().optional(),
 });
 export type Profile = z.infer<typeof ProfileSchema>;
 

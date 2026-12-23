@@ -55,6 +55,7 @@ export function TracePanel({ traces, guardrailEvents }: TracePanelProps) {
                       {isOpen ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />}
                       <Wrench className="h-3 w-3 shrink-0 text-[#FC8019]" />
                       <span className="truncate font-mono text-xs font-semibold text-[#1A1D23]">{t.name}</span>
+                      <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${t.source === "REST" ? "border-indigo-200 bg-indigo-50 text-indigo-700" : "border-amber-200 bg-amber-50 text-amber-700"}`}>{t.source ?? "MCP"}</span>
                       {neutralizedIds.length > 0 && (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700" title={`Layer A/B stripped prompt injections from: ${neutralizedIds.join(", ")}`}>
                           <ShieldCheck className="h-2.5 w-2.5" /> Injection Neutralized ({neutralizedIds.join(", ")})

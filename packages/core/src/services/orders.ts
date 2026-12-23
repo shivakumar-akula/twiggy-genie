@@ -111,6 +111,7 @@ export async function previewOrder(db: DbClient, userId: string) {
       total_paise: totalPaise,
       total_inr: totalPaise / 100,
       eta_minutes: etaMinutes,
+      eta_min: etaMinutes,
       requires_high_value_ack: requiresHighValueAck,
       warnings,
     };

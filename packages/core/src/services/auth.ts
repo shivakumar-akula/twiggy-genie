@@ -198,9 +198,16 @@ export async function authenticateBearerToken(
 }
 
 export async function getProfile(db: DbClient, userId: string): Promise<Profile> {
-  const [row] = await withDbRetry(() => db.select().from(profiles).where(eq(profiles.userId, userId)).limit(1));
+  const [row] = await withDbRetry(() =>
+    db
+      .select({ profile: profiles, name: users.name, email: users.email })
+      .from(profiles)
+      .innerJoin(users, eq(profiles.userId, users.id))
+      .where(eq(profiles.userId, userId))
+      .limit(1),
+  );
   if (!row) throw new TwiggyError("NOT_FOUND", "Profile not found", 404);
-  return toProfileDto(row);
+  return { ...toProfileDto(row.profile), name: row.name, email: row.email };
 }
 
 export async function updateProfile(

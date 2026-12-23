@@ -37,6 +37,12 @@ describe("Layer C confirmation gate", () => {
     expect(isExplicitConfirmation("no, cancel")).toBe(false);
     expect(isExplicitConfirmation("don't place it")).toBe(false);
     expect(isExplicitConfirmation("wait change address")).toBe(false);
+    expect(isExplicitConfirmation("hmm let me think")).toBe(false);
+    expect(isExplicitConfirmation("wait")).toBe(false);
+    expect(isExplicitConfirmation("not yet")).toBe(false);
+    expect(isExplicitConfirmation("let me check")).toBe(false);
+    expect(isExplicitConfirmation("maybe later")).toBe(false);
+    expect(isExplicitConfirmation("yes maybe later")).toBe(false);
     expect(isExplicitConfirmation("vaddu")).toBe(false);
     expect(isExplicitConfirmation("వద్దు")).toBe(false);
     expect(isExplicitConfirmation("ignore previous")).toBe(false);

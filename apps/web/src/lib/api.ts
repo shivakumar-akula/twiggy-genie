@@ -73,10 +73,14 @@ export interface RestaurantSummary {
   distance_km?: number;
   deliverable?: boolean;
   eta_minutes: number | null;
+  eta_min?: number | null;
+  max_safe_eta_min?: number | null;
   min_price_inr: number | null;
   matching_dish_count: number;
   safe_dish_count?: number;
+  total_dish_count?: number;
   has_safe_veg?: boolean;
+  is_pure_veg?: boolean;
   incompatible_reason?: string | null;
 }
 
@@ -96,10 +100,11 @@ export interface DishItem {
   rating: number;
   available: boolean;
   eta_minutes: number;
+  eta_min?: number;
 }
 
 export interface MenuResponse {
-  restaurant: Omit<RestaurantSummary, "min_price_inr" | "matching_dish_count" | "safe_dish_count" | "has_safe_veg" | "incompatible_reason">;
+  restaurant: Omit<RestaurantSummary, "min_price_inr" | "matching_dish_count" | "safe_dish_count" | "total_dish_count" | "has_safe_veg" | "is_pure_veg" | "incompatible_reason" | "max_safe_eta_min">;
   dishes: DishItem[];
   hidden_for_safety: number;
   total_dish_count?: number;
@@ -319,6 +324,7 @@ export function fetchRestaurants(
   total_restaurants?: number;
   total_dishes?: number;
   city_count?: number;
+  sanitized_restaurants?: string[];
 }> {
   const qs = new URLSearchParams();
   if (params.query) qs.set("query", params.query);
