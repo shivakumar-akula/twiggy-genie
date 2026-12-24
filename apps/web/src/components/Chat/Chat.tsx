@@ -25,6 +25,7 @@ export interface ChatEntry {
   content: string;
   streaming?: boolean;
   tools?: ChatToolChip[];
+  latency_ms?: number;
   error?: string;
 }
 
@@ -50,6 +51,7 @@ interface ChatProps {
   preferences: PreferenceItem[];
   onSend: (text: string) => void;
   onResetChat: () => void;
+  onOpenTrace?: () => void;
 }
 
 function renderFormattedText(text: string) {
@@ -59,7 +61,7 @@ function renderFormattedText(text: string) {
       <span key={i} className="block min-h-[1.05em]">
         {parts.map((part, j) =>
           part.startsWith("**") && part.endsWith("**") ? (
-            <strong key={j} className="font-semibold text-[#1A1D23]">{part.slice(2, -2)}</strong>
+            <strong key={j} className="font-semibold text-[#1A1D23] dark:text-slate-100">{part.slice(2, -2)}</strong>
           ) : (
             <span key={j}>{part}</span>
           ),
@@ -100,7 +102,7 @@ function ToolCallDrawer({ tools }: { tools: ChatToolChip[] }) {
   );
 }
 
-export function Chat({ messages, busy, preferences, onSend, onResetChat }: ChatProps) {
+export function Chat({ messages, busy, preferences, onSend, onResetChat, onOpenTrace }: ChatProps) {
   const [input, setInput] = useState("");
   const [voiceMode, setVoiceMode] = useState<VoiceMode>("en");
   const [listening, setListening] = useState(false);
@@ -188,13 +190,13 @@ export function Chat({ messages, busy, preferences, onSend, onResetChat }: ChatP
   const topPref = preferences[0];
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[#F7F7F9]">
+    <div className="flex h-full min-h-0 flex-col bg-[#F7F7F9] dark:bg-[#0B0D12]">
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
         {topPref && (
           <button type="button" disabled={busy} onClick={() => onSend(`Order my usual: ${topPref.dish_name} (${topPref.dish_id}) from ${topPref.restaurant_name} (${topPref.restaurant_id})`)} className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#FFD3B0] bg-[#FFF4EB] px-4 py-3 text-left transition hover:border-[#FC8019] disabled:opacity-50">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wide text-[#FC8019]">Your usual?</p>
-              <p className="text-sm font-semibold text-[#1A1D23]">{topPref.dish_name}</p>
+              <p className="text-sm font-semibold text-[#1A1D23] dark:text-slate-100">{topPref.dish_name}</p>
               <p className="text-xs text-slate-600">{topPref.restaurant_name} · {topPref.times_ordered}× · ₹{topPref.price_inr.toFixed(0)}</p>
             </div>
             <span className="shrink-0 rounded-xl bg-[#FC8019] px-3 py-1.5 text-xs font-bold text-white">Reorder</span>
@@ -206,13 +208,13 @@ export function Chat({ messages, busy, preferences, onSend, onResetChat }: ChatP
             <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FFF4EB] text-[#FC8019] shadow-sm">
               <Sparkles className="h-7 w-7" />
             </div>
-            <h3 className="text-lg font-bold text-[#1A1D23]">What are you craving today?</h3>
+            <h3 className="text-lg font-bold text-[#1A1D23] dark:text-slate-100">What are you craving today?</h3>
             <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500">
               Chat or speak in English, Hinglish, Telugu (తెలుగు), or Tenglish. Every order passes deterministic diet, allergen, open-status, and ₹2,000 confirmation gates via <code className="font-mono text-[#FC8019]">/mcp</code>.
             </p>
             <div className="mt-5 flex flex-wrap justify-center gap-2">
               {DEMO_CHIPS.slice(0, 4).map((chip) => (
-                <button key={chip.label} type="button" disabled={busy} onClick={() => onSend(chip.prompt)} className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition hover:border-[#FC8019] hover:text-[#FC8019]">{chip.label}</button>
+                <button key={chip.label} type="button" disabled={busy} onClick={() => onSend(chip.prompt)} className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-[#141923] dark:text-slate-200 shadow-sm transition hover:border-[#FC8019] hover:text-[#FC8019]">{chip.label}</button>
               ))}
             </div>
           </div>
@@ -220,7 +222,7 @@ export function Chat({ messages, busy, preferences, onSend, onResetChat }: ChatP
 
         {messages.map((m) => {
           if (m.role === "system") {
-            return <div key={m.id} className="flex justify-center"><span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-medium text-slate-600 shadow-sm">{m.content}</span></div>;
+            return <div key={m.id} className="flex justify-center"><span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:bg-[#141923] dark:text-slate-300 shadow-sm">{m.content}</span></div>;
           }
           const isUser = m.role === "user";
           const isPlaying = speakingId === m.id;
@@ -228,7 +230,7 @@ export function Chat({ messages, busy, preferences, onSend, onResetChat }: ChatP
           return (
             <div key={m.id} className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}>
               {!isUser && m.tools && m.tools.length > 0 && <ToolCallDrawer tools={m.tools} />}
-              <div className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-[0_1px_4px_rgba(15,23,42,0.04)] ${isUser ? "rounded-br-md bg-[#FC8019] font-medium text-white" : m.error ? "rounded-bl-md border border-rose-200 bg-rose-50 text-rose-700" : "rounded-bl-md border border-slate-200/80 bg-white text-slate-700"}`}>
+              <div className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-[0_1px_4px_rgba(15,23,42,0.04)] ${isUser ? "rounded-br-md bg-[#FC8019] font-medium text-white" : m.error ? "rounded-bl-md border border-rose-200 bg-rose-50 text-rose-700" : "rounded-bl-md border border-slate-200/80 dark:border-slate-800 bg-white text-slate-700 dark:border-slate-800 dark:bg-[#141923] dark:text-slate-200"}`}>
                 {m.content ? (isUser ? <span>{m.content}</span> : renderFormattedText(m.content)) : m.streaming ? (
                   <span className="inline-flex items-center gap-1.5 text-xs text-slate-400"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#FC8019]" /> Genie is thinking…</span>
                 ) : null}
@@ -244,6 +246,16 @@ export function Chat({ messages, busy, preferences, onSend, onResetChat }: ChatP
                     {isPlaying ? <Square className="h-2.5 w-2.5 fill-current" /> : <Volume2 className="h-3 w-3" />}
                     {isPlaying ? "Stop" : "Read reply"}
                   </button>
+                  {m.tools && m.tools.length > 0 && m.latency_ms !== undefined && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenTrace?.()}
+                      title="Inspect tool calls in MCP Trace"
+                      className="rounded-full border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-slate-500 tabular-nums transition hover:border-[#FC8019] hover:text-[#FC8019] dark:border-slate-700 dark:bg-[#141923] dark:text-slate-400"
+                    >
+                      {m.tools.length} tool{m.tools.length === 1 ? "" : "s"} · {m.latency_ms} ms
+                    </button>
+                  )}
                   {showTeluguToggles && (
                     <>
                       <button
@@ -270,7 +282,7 @@ export function Chat({ messages, busy, preferences, onSend, onResetChat }: ChatP
         <div ref={endRef} />
       </div>
 
-      <div className="border-t border-slate-200/80 bg-white px-4 pt-3 pb-4 sm:px-5">
+      <div className="border-t border-slate-200/80 dark:border-slate-800 bg-white px-4 pt-3 pb-4 dark:border-slate-800 dark:bg-[#11151E] sm:px-5">
         {listening && (
           <div className="mb-2 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-700">
             <span className="h-2 w-2 animate-ping rounded-full bg-rose-500" />
@@ -305,10 +317,10 @@ export function Chat({ messages, busy, preferences, onSend, onResetChat }: ChatP
           ))}
           <span className="mx-0.5 h-3.5 w-px shrink-0 bg-slate-200" />
           {messages.length > 0 && DEMO_CHIPS.map((chip) => (
-            <button key={chip.label} type="button" disabled={busy} onClick={() => onSend(chip.prompt)} className="shrink-0 rounded-full border border-slate-200 bg-[#F7F7F9] px-3 py-1 text-[11px] font-medium text-slate-700 transition hover:border-[#FC8019] hover:bg-[#FFF4EB] hover:text-[#FC8019] disabled:opacity-50">{chip.label}</button>
+            <button key={chip.label} type="button" disabled={busy} onClick={() => onSend(chip.prompt)} className="shrink-0 rounded-full border border-slate-200 bg-[#F7F7F9] dark:bg-[#0B0D12] px-3 py-1 text-[11px] font-medium text-slate-700 transition hover:border-[#FC8019] hover:bg-[#FFF4EB] hover:text-[#FC8019] disabled:opacity-50">{chip.label}</button>
           ))}
           {messages.length > 0 && (
-            <button type="button" onClick={onResetChat} className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-500 transition hover:text-[#1A1D23]">
+            <button type="button" onClick={onResetChat} className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-500 transition hover:text-[#1A1D23] dark:text-slate-100">
               <RotateCcw className="h-3 w-3" /> New
             </button>
           )}
@@ -320,7 +332,7 @@ export function Chat({ messages, busy, preferences, onSend, onResetChat }: ChatP
             disabled={!canRecognize}
             onClick={toggleMic}
             title={!canRecognize ? "Speech recognition not supported in this browser" : listening ? "Stop dictation" : `Speak (${voiceLocale})`}
-            className={`rounded-xl border p-2.5 transition disabled:cursor-not-allowed disabled:opacity-40 ${listening ? "animate-pulse border-rose-300 bg-rose-50 text-rose-600" : "border-slate-200 bg-[#F7F7F9] text-slate-500 hover:text-[#FC8019]"}`}
+            className={`rounded-xl border p-2.5 transition disabled:cursor-not-allowed disabled:opacity-40 ${listening ? "animate-pulse border-rose-300 bg-rose-50 text-rose-600" : "border-slate-200 bg-[#F7F7F9] dark:bg-[#0B0D12] text-slate-500 hover:text-[#FC8019]"}`}
           >
             {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
           </button>
@@ -334,11 +346,11 @@ export function Chat({ messages, busy, preferences, onSend, onResetChat }: ChatP
               setTtsEnabled((v) => !v);
             }}
             title={ttsEnabled ? "Voice replies: On — click to mute" : "Voice replies: Off — click to enable"}
-            className={`rounded-xl border p-2.5 transition ${ttsEnabled ? "border-[#FC8019] bg-[#FC8019] text-white shadow-sm ring-2 ring-[#FC8019]/25" : "border-slate-200 bg-[#F7F7F9] text-slate-400 hover:text-[#1A1D23]"}`}
+            className={`rounded-xl border p-2.5 transition ${ttsEnabled ? "border-[#FC8019] bg-[#FC8019] text-white shadow-sm ring-2 ring-[#FC8019]/25" : "border-slate-200 bg-[#F7F7F9] dark:bg-[#0B0D12] text-slate-400 hover:text-[#1A1D23] dark:text-slate-100"}`}
           >
             {ttsEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
           </button>
-          <input type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder='Try "kuch teekha veg", "oka kaaram dish 300 lopu", or "avunu"…' disabled={busy} className="flex-1 rounded-xl border border-slate-200 bg-[#F7F7F9] px-3.5 py-2.5 text-sm text-[#1A1D23] placeholder-slate-400 outline-none transition focus:border-[#FC8019] focus:bg-white focus:ring-2 focus:ring-[#FC8019]/15 disabled:opacity-60" />
+          <input type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder='Try "kuch teekha veg", "oka kaaram dish 300 lopu", or "avunu"…' disabled={busy} className="flex-1 rounded-xl border border-slate-200 bg-[#F7F7F9] dark:bg-[#0B0D12] px-3.5 py-2.5 text-sm text-[#1A1D23] dark:text-slate-100 placeholder-slate-400 outline-none transition focus:border-[#FC8019] focus:bg-white dark:focus:bg-[#141923] focus:ring-2 focus:ring-[#FC8019]/15 disabled:opacity-60" />
           <button type="submit" disabled={busy || !input.trim()} className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#FC8019] px-4 text-sm font-bold text-white shadow-sm transition hover:bg-[#E56F0E] disabled:cursor-not-allowed disabled:opacity-40">
             <Send className="h-4 w-4" /><span className="hidden sm:inline">Send</span>
           </button>

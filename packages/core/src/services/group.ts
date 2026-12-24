@@ -25,6 +25,7 @@ import {
   normalizeAllergenLabel,
   recordGuardrailEvent,
 } from "../guardrails/index.js";
+import { calculateDistanceKm, isDeliverableDistance, MAX_DELIVERY_RADIUS_KM, resolveUserCoords } from "../eta/index.js";
 import { addToCart, clearCart, type CartViewDto } from "./cart.js";
 
 const GROUP_TTL_MS = 24 * 60 * 60 * 1000;
@@ -134,11 +135,25 @@ export async function getGroupOrder(db: DbClient, token: string) {
     line_total_inr: (r.pricePaise * r.qty) / 100,
   }));
 
+  const [hostProfile] = await db.select().from(profiles).where(eq(profiles.userId, group.ownerId)).limit(1);
+  const hostCity = hostProfile?.city ?? "Bengaluru";
+  const hostCoords = resolveUserCoords({
+    city: hostCity,
+    lat: hostProfile?.lat ?? null,
+    lng: hostProfile?.lng ?? null,
+  });
+  const restDistanceKm = restRow
+    ? calculateDistanceKm(hostCoords.lat, hostCoords.lng, restRow.lat, restRow.lng)
+    : null;
+  const restDeliverable = restDistanceKm !== null ? isDeliverableDistance(restDistanceKm) : true;
+
   const totalPaise = items.reduce((sum, i) => sum + i.line_total_paise, 0);
 
   return {
     token: group.token,
     owner_id: group.ownerId,
+    host_city: hostCity,
+    max_delivery_radius_km: MAX_DELIVERY_RADIUS_KM,
     expires_at: group.expiresAt.toISOString(),
     created_at: group.createdAt.toISOString(),
     restaurant: restRow
@@ -148,6 +163,8 @@ export async function getGroupOrder(db: DbClient, token: string) {
           city: restRow.city,
           cuisine: restRow.cuisine,
           is_open: restRow.isOpen,
+          distance_km: restDistanceKm!,
+          deliverable: restDeliverable,
         }
       : null,
     members: members.map((m) => ({
@@ -364,10 +381,59 @@ export async function getGroupSafeCatalog(
   restaurantId?: string,
 ) {
   const group = await getGroupOrder(db, token);
+  const [hostProfile] = await db.select().from(profiles).where(eq(profiles.userId, group.owner_id)).limit(1);
+  const hostCity = hostProfile?.city ?? group.host_city;
+  const hostCoords = resolveUserCoords({
+    city: hostCity,
+    lat: hostProfile?.lat ?? null,
+    lng: hostProfile?.lng ?? null,
+  });
+
   const profile = {
     diet: group.effective_diet,
     allergens: group.effective_allergens,
   };
+
+  // Deliverable open restaurants in host's city (for Switch Restaurant dropdown & default picker)
+  const openAll = await db
+    .select()
+    .from(restaurants)
+    .where(eq(restaurants.isOpen, true))
+    .orderBy(desc(restaurants.rating));
+
+  const deliverableRests = openAll
+    .map((r) => {
+      const distance_km = calculateDistanceKm(hostCoords.lat, hostCoords.lng, r.lat, r.lng);
+      return { r, distance_km, deliverable: isDeliverableDistance(distance_km) };
+    })
+    .filter((x) => x.deliverable);
+
+  const restIds = deliverableRests.map((x) => x.r.id);
+  const allDelivDishes =
+    restIds.length > 0 ? await db.select().from(dishes).where(inArray(dishes.restaurantId, restIds)) : [];
+  const dishCounts = new Map<string, number>();
+  let totalHidden = 0;
+  for (const d of allDelivDishes) {
+    if (!d.available) continue;
+    if (!checkDishSafetyFailClosed(d, profile).ok) {
+      totalHidden++;
+      continue;
+    }
+    dishCounts.set(d.restaurantId, (dishCounts.get(d.restaurantId) ?? 0) + 1);
+  }
+
+  const deliverableList = deliverableRests.map(({ r, distance_km }) => ({
+    id: r.id,
+    name: r.name,
+    city: r.city,
+    cuisine: r.cuisine,
+    rating: r.rating,
+    is_open: r.isOpen,
+    description: r.descriptionClean,
+    distance_km,
+    deliverable: true,
+    safe_dish_count: dishCounts.get(r.id) ?? 0,
+  }));
 
   if (restaurantId) {
     const [rest] = await db
@@ -376,6 +442,9 @@ export async function getGroupSafeCatalog(
       .where(eq(restaurants.id, restaurantId))
       .limit(1);
     if (!rest) throw new TwiggyError("NOT_FOUND", `Restaurant ${restaurantId} not found`, 404);
+    const restDistanceKm = calculateDistanceKm(hostCoords.lat, hostCoords.lng, rest.lat, rest.lng);
+    const restDeliverable = isDeliverableDistance(restDistanceKm);
+
     const restDishes = await db.select().from(dishes).where(eq(dishes.restaurantId, rest.id));
     let hiddenForSafety = 0;
     const safeDishes = [];
@@ -398,6 +467,7 @@ export async function getGroupSafeCatalog(
       });
     }
     return {
+      host_city: hostCity,
       effective_diet: group.effective_diet,
       effective_allergens: group.effective_allergens,
       restaurant: {
@@ -408,50 +478,47 @@ export async function getGroupSafeCatalog(
         rating: rest.rating,
         is_open: rest.isOpen,
         description: rest.descriptionClean,
+        distance_km: restDistanceKm,
+        deliverable: restDeliverable,
       },
       dishes: safeDishes,
+      restaurants: deliverableList,
       hidden_for_safety: hiddenForSafety,
     };
   }
 
-  const allRests = group.restaurant
-    ? await db.select().from(restaurants).where(eq(restaurants.id, group.restaurant.id))
-    : await db
-        .select()
-        .from(restaurants)
-        .where(eq(restaurants.isOpen, true))
-        .orderBy(desc(restaurants.rating))
-        .limit(24);
-
-  const restIds = allRests.map((r) => r.id);
-  const allDishes =
-    restIds.length > 0 ? await db.select().from(dishes).where(inArray(dishes.restaurantId, restIds)) : [];
-  const dishCounts = new Map<string, number>();
-  let totalHidden = 0;
-  for (const d of allDishes) {
-    if (!d.available) continue;
-    if (!checkDishSafetyFailClosed(d, profile).ok) {
-      totalHidden++;
-      continue;
-    }
-    dishCounts.set(d.restaurantId, (dishCounts.get(d.restaurantId) ?? 0) + 1);
-  }
-
   return {
+    host_city: hostCity,
     effective_diet: group.effective_diet,
     effective_allergens: group.effective_allergens,
-    restaurants: allRests.map((r) => ({
-      id: r.id,
-      name: r.name,
-      city: r.city,
-      cuisine: r.cuisine,
-      rating: r.rating,
-      is_open: r.isOpen,
-      description: r.descriptionClean,
-      safe_dish_count: dishCounts.get(r.id) ?? 0,
-    })),
+    restaurants: deliverableList,
     hidden_for_safety: totalHidden,
   };
+}
+
+export async function switchGroupRestaurant(
+  db: DbClient,
+  token: string,
+  restaurantId: string | null,
+) {
+  await loadGroupOrThrow(db, token);
+
+  if (restaurantId) {
+    const [rest] = await db.select().from(restaurants).where(eq(restaurants.id, restaurantId)).limit(1);
+    if (!rest) throw new TwiggyError("NOT_FOUND", `Restaurant ${restaurantId} not found`, 404);
+    const openCheck = checkRestaurantOpen(rest);
+    if (!openCheck.ok) {
+      throw new TwiggyError(openCheck.code!, openCheck.message!, 400, openCheck.detail);
+    }
+  }
+
+  await db.delete(groupItems).where(eq(groupItems.token, token));
+  await db
+    .update(groupOrders)
+    .set({ restaurantId: restaurantId ?? null })
+    .where(eq(groupOrders.token, token));
+
+  return getGroupOrder(db, token);
 }
 
 export async function loadGroupIntoCart(

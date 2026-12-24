@@ -431,9 +431,11 @@ export interface GroupItem {
 export interface GroupOrderView {
   token: string;
   owner_id: string;
+  host_city?: string;
+  max_delivery_radius_km?: number;
   expires_at: string;
   created_at: string;
-  restaurant: { id: string; name: string; city: string; cuisine: string[]; is_open: boolean } | null;
+  restaurant: { id: string; name: string; city: string; cuisine: string[]; is_open: boolean; distance_km?: number; deliverable?: boolean } | null;
   members: GroupMember[];
   effective_diet: Diet;
   effective_allergens: string[];
@@ -457,6 +459,8 @@ export interface GroupCatalogRestaurant {
   rating: number;
   is_open: boolean;
   description: string;
+  distance_km?: number;
+  deliverable?: boolean;
   safe_dish_count?: number;
 }
 
@@ -473,6 +477,7 @@ export interface GroupCatalogDish {
 }
 
 export interface GroupCatalogResponse {
+  host_city?: string;
   effective_diet: Diet;
   effective_allergens: string[];
   restaurant?: GroupCatalogRestaurant;
@@ -517,5 +522,12 @@ export function addGroupItemApi(
 export function loadGroupIntoCartApi(authToken: string, groupToken: string): Promise<CartView> {
   return apiFetch(`/api/group/${encodeURIComponent(groupToken)}/load-into-cart`, authToken, {
     method: "POST",
+  });
+}
+
+export function switchGroupRestaurantApi(groupToken: string, restaurantId: string | null): Promise<GroupOrderView> {
+  return apiFetch(`/api/group/${encodeURIComponent(groupToken)}/switch-restaurant`, null, {
+    method: "POST",
+    body: JSON.stringify({ restaurant_id: restaurantId }),
   });
 }

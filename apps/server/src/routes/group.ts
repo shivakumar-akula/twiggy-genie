@@ -7,6 +7,7 @@ import {
   getGroupSafeCatalog,
   joinGroupOrder,
   loadGroupIntoCart,
+  switchGroupRestaurant,
   type DbClient,
 } from "@twiggy/core";
 import { AddGroupItemInputSchema, JoinGroupInputSchema } from "@twiggy/shared";
@@ -54,6 +55,16 @@ export async function registerGroupRoutes(
     const { token } = req.params as { token: string };
     const input = AddGroupItemInputSchema.parse(req.body ?? {});
     return addGroupItem(resolveDb(), token, input);
+  });
+
+  app.post("/api/group/:token/switch-restaurant", async (req) => {
+    const { token } = req.params as { token: string };
+    const body = (req.body ?? {}) as { restaurant_id?: unknown };
+    const restaurantId =
+      typeof body.restaurant_id === "string" && body.restaurant_id.trim()
+        ? body.restaurant_id.trim()
+        : null;
+    return switchGroupRestaurant(resolveDb(), token, restaurantId);
   });
 
   app.post("/api/group/:token/load-into-cart", { preHandler: requireAuth }, async (req) => {

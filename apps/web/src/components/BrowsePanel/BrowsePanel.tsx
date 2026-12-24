@@ -173,8 +173,8 @@ export function BrowsePanel({
     const restCuisine = menu?.restaurant.cuisine[0] ?? "";
     const isDeliverable = menu?.restaurant.deliverable !== false;
     return (
-      <div className="flex h-full min-h-0 flex-col bg-[#F7F7F9]">
-        <div className="border-b border-slate-200/80 bg-white px-6 py-4">
+      <div className="flex h-full min-h-0 flex-col bg-[#F7F7F9] dark:bg-[#0B0D12]">
+        <div className="border-b border-slate-200/80 dark:border-slate-800 bg-white px-6 py-4 dark:border-slate-800 dark:bg-[#11151E]">
           <button
             type="button"
             onClick={() => setSelectedRestId(null)}
@@ -201,7 +201,7 @@ export function BrowsePanel({
                   />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="truncate text-lg font-bold text-[#1A1D23]">{menu.restaurant.name}</h3>
+                      <h3 className="truncate text-lg font-bold text-[#1A1D23] dark:text-slate-100">{menu.restaurant.name}</h3>
                       <span
                         className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
                           menu.restaurant.is_open
@@ -268,7 +268,7 @@ export function BrowsePanel({
               ))}
             </div>
           ) : menu.dishes.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-14 text-center">
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-14 text-center dark:border-slate-700 dark:bg-[#141923]">
               <p className="text-sm font-medium text-slate-600">
                 All dishes here are hidden by your {diet}
                 {allergens.length > 0 ? ` / Allergy: ${allergens.join(", ")}` : ""} profile.
@@ -289,7 +289,7 @@ export function BrowsePanel({
                 return (
                   <div
                     key={dish.id}
-                    className="flex items-center gap-4 rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_2px_10px_rgba(15,23,42,0.03)] transition hover:border-slate-300"
+                    className="flex items-center gap-4 rounded-2xl border border-slate-200/70 dark:border-slate-800 bg-white p-4 dark:border-slate-800 dark:bg-[#141923] shadow-[0_2px_10px_rgba(15,23,42,0.03)] transition hover:border-slate-300"
                   >
                     <img
                       src={getDishImage(dish.name, safeImageCuisine(restCuisine, diet, allergens, dish.is_veg), dish.id)}
@@ -301,10 +301,10 @@ export function BrowsePanel({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <DietDot isVeg={dish.is_veg} containsEgg={dish.contains_egg} />
-                        <h4 className="truncate text-sm font-bold text-[#1A1D23]">{dish.name}</h4>
+                        <h4 className="truncate text-sm font-bold text-[#1A1D23] dark:text-slate-100">{dish.name}</h4>
                       </div>
                       <div className="mt-2 flex items-center gap-3 text-xs tabular-nums">
-                        <span className="text-base font-extrabold text-[#1A1D23]">₹{dish.price_inr.toFixed(0)}</span>
+                        <span className="text-base font-extrabold text-[#1A1D23] dark:text-slate-100">₹{dish.price_inr.toFixed(0)}</span>
                         <SpiceDots level={dish.spice_level} />
                       </div>
                       {(dish.is_jain || !dish.allergen_data_complete) && (
@@ -327,7 +327,7 @@ export function BrowsePanel({
                           >
                             <Minus className="h-3.5 w-3.5" />
                           </button>
-                          <span className="min-w-[1.75rem] text-center text-xs font-bold text-[#1A1D23] tabular-nums">{qty}</span>
+                          <span className="min-w-[1.75rem] text-center text-xs font-bold text-[#1A1D23] dark:text-slate-100 tabular-nums">{qty}</span>
                           <button
                             type="button"
                             disabled={addDisabled}
@@ -368,8 +368,8 @@ export function BrowsePanel({
   const totalHiddenDishes = Math.max(0, totalDishCount - totalSafeDishes);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[#F7F7F9]">
-      <div className="space-y-3 border-b border-slate-200/80 bg-white px-5 py-4 sm:px-6">
+    <div className="flex h-full min-h-0 flex-col bg-[#F7F7F9] dark:bg-[#0B0D12]">
+      <div className="space-y-3 border-b border-slate-200/80 dark:border-slate-800 bg-white px-5 py-4 dark:border-slate-800 dark:bg-[#11151E] sm:px-6">
         <div className="flex flex-col gap-2.5 sm:flex-row">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -378,7 +378,7 @@ export function BrowsePanel({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search dishes or restaurants..."
-              className="w-full rounded-xl border border-slate-200 bg-[#F7F7F9] py-2.5 pl-10 pr-3 text-sm text-[#1A1D23] placeholder-slate-400 outline-none transition focus:border-[#FC8019] focus:bg-white focus:ring-2 focus:ring-[#FC8019]/15"
+              className="w-full rounded-xl border border-slate-200 bg-[#F7F7F9] dark:border-slate-700 dark:bg-[#0E121A] py-2.5 pl-10 pr-3 text-sm text-[#1A1D23] dark:text-slate-100 placeholder-slate-400 outline-none transition focus:border-[#FC8019] focus:bg-white focus:ring-2 focus:ring-[#FC8019]/15"
             />
           </div>
           <div className="relative sm:w-44">
@@ -387,7 +387,7 @@ export function BrowsePanel({
               value={cityFilter}
               onChange={(e) => setCityFilter(e.target.value)}
               aria-label="Filter by city"
-              className="w-full appearance-none rounded-xl border border-slate-200 bg-[#F7F7F9] py-2.5 pl-9 pr-4 text-sm font-medium text-[#1A1D23] outline-none transition focus:border-[#FC8019] focus:bg-white"
+              className="w-full appearance-none rounded-xl border border-slate-200 bg-[#F7F7F9] dark:border-slate-700 dark:bg-[#0E121A] py-2.5 pl-9 pr-4 text-sm font-medium text-[#1A1D23] dark:text-slate-100 outline-none transition focus:border-[#FC8019] focus:bg-white"
             >
               {CITIES.map((c) => (
                 <option key={c} value={c}>{c}</option>
@@ -403,7 +403,7 @@ export function BrowsePanel({
             type="button"
             onClick={() => setVegOnly((v) => !v)}
             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold transition ${
-              vegOnly ? "border-emerald-600 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-white text-slate-600 hover:border-emerald-500"
+              vegOnly ? "border-emerald-600 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-[#141923] dark:text-slate-300 hover:border-emerald-500"
             }`}
           >
             <span className={`inline-block h-2 w-2 rounded-full ${vegOnly ? "bg-emerald-600" : "bg-slate-300"}`} />
@@ -414,7 +414,7 @@ export function BrowsePanel({
             value={minRating}
             onChange={(e) => setMinRating(e.target.value)}
             aria-label="Minimum rating"
-            className="rounded-full border border-slate-200 bg-white px-3 py-1 font-medium text-slate-700 outline-none focus:border-[#FC8019]"
+            className="rounded-full border border-slate-200 bg-white px-3 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-[#141923] dark:text-slate-200 outline-none focus:border-[#FC8019]"
           >
             <option value="">Rating: Any</option>
             <option value="4">4.0+</option>
@@ -425,7 +425,7 @@ export function BrowsePanel({
             value={maxPrice}
             onChange={(e) => setMaxPrice(e.target.value)}
             aria-label="Maximum price"
-            className="rounded-full border border-slate-200 bg-white px-3 py-1 font-medium text-slate-700 outline-none focus:border-[#FC8019]"
+            className="rounded-full border border-slate-200 bg-white px-3 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-[#141923] dark:text-slate-200 outline-none focus:border-[#FC8019]"
           >
             <option value="">Price: Any</option>
             <option value="250">≤ ₹250</option>
@@ -437,7 +437,7 @@ export function BrowsePanel({
             value={maxEta}
             onChange={(e) => setMaxEta(e.target.value)}
             aria-label="Maximum ETA"
-            className="rounded-full border border-slate-200 bg-white px-3 py-1 font-medium text-slate-700 outline-none focus:border-[#FC8019]"
+            className="rounded-full border border-slate-200 bg-white px-3 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-[#141923] dark:text-slate-200 outline-none focus:border-[#FC8019]"
           >
             <option value="">ETA: Any</option>
             <option value="30">≤ 30 min</option>
@@ -468,7 +468,7 @@ export function BrowsePanel({
               className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
                 cuisine === c
                   ? "border-[#FC8019] bg-[#FC8019] text-white shadow-sm"
-                  : "border-slate-200 bg-white text-slate-600 hover:border-[#FC8019]/60 hover:text-[#FC8019]"
+                  : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-[#141923] dark:text-slate-300 hover:border-[#FC8019]/60 hover:text-[#FC8019]"
               }`}
             >
               {c}
@@ -479,10 +479,10 @@ export function BrowsePanel({
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span className="inline-flex items-center gap-1.5 font-medium tabular-nums">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-            Showing <strong className="text-[#1A1D23]">{safeRestaurants.length}</strong> restaurant{safeRestaurants.length === 1 ? "" : "s"} ·{" "}
-            <strong className="text-[#1A1D23]">{totalHiddenDishes}</strong> of <strong className="text-[#1A1D23]">{totalDishCount}</strong> dishes hidden for your diet/allergens
+            Showing <strong className="text-[#1A1D23] dark:text-slate-100">{safeRestaurants.length}</strong> restaurant{safeRestaurants.length === 1 ? "" : "s"} ·{" "}
+            <strong className="text-[#1A1D23] dark:text-slate-100">{totalHiddenDishes}</strong> of <strong className="text-[#1A1D23] dark:text-slate-100">{totalDishCount}</strong> dishes hidden for your diet/allergens
             {incompatibleRestaurants.length > 0 && (
-              <> · <strong className="text-[#1A1D23]">{incompatibleRestaurants.length}</strong> restaurant{incompatibleRestaurants.length === 1 ? "" : "s"} hidden</>
+              <> · <strong className="text-[#1A1D23] dark:text-slate-100">{incompatibleRestaurants.length}</strong> restaurant{incompatibleRestaurants.length === 1 ? "" : "s"} hidden</>
             )}
           </span>
           {hasActiveFilter && (
@@ -523,7 +523,7 @@ export function BrowsePanel({
             ))}
           </div>
         ) : visibleRestaurants.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-16 text-center">
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-16 text-center dark:border-slate-700 dark:bg-[#141923]">
             <p className="text-sm font-medium text-slate-600">No safe restaurants match your filters.</p>
             {hasActiveFilter && (
               <button
@@ -555,10 +555,10 @@ export function BrowsePanel({
                   key={r.id}
                   type="button"
                   onClick={() => setSelectedRestId(r.id)}
-                  className={`group overflow-hidden rounded-2xl border bg-white text-left shadow-[0_2px_12px_rgba(15,23,42,0.04)] transition duration-200 ${
+                  className={`group overflow-hidden rounded-2xl border bg-white text-left dark:border-slate-800 dark:bg-[#141923] shadow-[0_2px_12px_rgba(15,23,42,0.04)] transition duration-200 ${
                     isIncompatible
                       ? "border-slate-200 opacity-60 grayscale-[35%]"
-                      : "border-slate-200/70 hover:-translate-y-0.5 hover:border-[#FC8019]/50 hover:shadow-[0_12px_28px_rgba(252,128,25,0.10)]"
+                      : "border-slate-200/70 dark:border-slate-800 hover:-translate-y-0.5 hover:border-[#FC8019]/50 hover:shadow-[0_12px_28px_rgba(252,128,25,0.10)]"
                   }`}
                 >
                   <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100">
@@ -586,7 +586,7 @@ export function BrowsePanel({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-1.5">
                         {r.is_pure_veg && <DietDot isVeg={true} containsEgg={false} />}
-                        <h3 className="truncate text-[15px] font-bold text-[#1A1D23] transition group-hover:text-[#FC8019]">{r.name}</h3>
+                        <h3 className="truncate text-[15px] font-bold text-[#1A1D23] dark:text-slate-100 transition group-hover:text-[#FC8019]">{r.name}</h3>
                       </div>
                       {r.is_pure_veg ? (
                         <span className="shrink-0 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">Pure Veg</span>
@@ -597,11 +597,11 @@ export function BrowsePanel({
 
                     <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-slate-500">
                       <span className="inline-flex min-w-0 items-center gap-1.5">
-                        <span className="truncate rounded-md bg-[#F7F7F9] px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">{primaryCuisine}</span>
+                        <span className="truncate rounded-md bg-[#F7F7F9] dark:bg-[#0B0D12] px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">{primaryCuisine}</span>
                         <span className="truncate">{r.city}</span>
                       </span>
                       {r.min_price_inr !== null && (
-                        <span className="shrink-0 font-bold text-[#1A1D23] tabular-nums">from ₹{r.min_price_inr.toFixed(0)}</span>
+                        <span className="shrink-0 font-bold text-[#1A1D23] dark:text-slate-100 tabular-nums">from ₹{r.min_price_inr.toFixed(0)}</span>
                       )}
                     </div>
 
