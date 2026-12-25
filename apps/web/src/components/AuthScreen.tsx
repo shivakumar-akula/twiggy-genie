@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2, ShieldCheck, Sparkles, Zap } from "lucide-react";
 import type { Diet, Profile } from "@twiggy/shared";
+import { formatAllergen } from "../lib/badges";
 import {
   CITIES,
   COMMON_ALLERGENS,
@@ -272,7 +273,7 @@ export function AuthScreen({ initialError, onAuthenticated }: AuthScreenProps) {
                             : "border-white/10 bg-white/5 text-slate-400 hover:border-white/25 hover:text-slate-200"
                         }`}
                       >
-                        {a}
+                        {formatAllergen(a)}
                       </button>
                     ))}
                   </div>

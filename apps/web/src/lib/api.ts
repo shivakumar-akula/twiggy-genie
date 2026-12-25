@@ -531,3 +531,19 @@ export function switchGroupRestaurantApi(groupToken: string, restaurantId: strin
     body: JSON.stringify({ restaurant_id: restaurantId }),
   });
 }
+
+export interface PersistedTraceItem {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+  result?: unknown;
+  latency_ms?: number;
+  guardrail_code?: string;
+  source?: "MCP" | "REST";
+  timestamp: string;
+}
+
+export async function fetchTraces(token: string): Promise<PersistedTraceItem[]> {
+  const res = await apiFetch<{ traces: PersistedTraceItem[] }>("/api/traces", token);
+  return res.traces;
+}

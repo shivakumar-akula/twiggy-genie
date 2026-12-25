@@ -10,6 +10,7 @@ import {
   carts,
   confirmations,
   dishes,
+  agentRuns,
   guardrailEvents,
   orderEvents,
   orderItems,
@@ -552,4 +553,47 @@ export async function listUserPreferences(db: DbClient, userId: string, limit = 
     price_inr: r.pricePaise / 100,
     times_ordered: r.timesOrdered,
   }));
+}
+
+export async function listRecentTraces(db: DbClient, userId: string, limit = 25) {
+  const clamped = Math.max(1, Math.min(limit, 50));
+  const runs = await db
+    .select()
+    .from(agentRuns)
+    .where(eq(agentRuns.userId, userId))
+    .orderBy(desc(agentRuns.at))
+    .limit(15);
+
+  const items: Array<{
+    id: string;
+    name: string;
+    args: Record<string, unknown>;
+    result?: unknown;
+    latency_ms?: number;
+    guardrail_code?: string;
+    source: "MCP" | "REST";
+    timestamp: string;
+  }> = [];
+
+  for (const run of runs) {
+    const rawSteps = (run.trace as { steps?: Array<Record<string, unknown>> } | null)?.steps;
+    if (!Array.isArray(rawSteps)) continue;
+    for (let i = rawSteps.length - 1; i >= 0; i--) {
+      const step = rawSteps[i]!;
+      items.push({
+        id: `db-${run.id}-${i}`,
+        name: String(step.name ?? "tool"),
+        args: (step.args && typeof step.args === "object" ? step.args : {}) as Record<string, unknown>,
+        result: step.result,
+        latency_ms: typeof step.latency_ms === "number" ? step.latency_ms : undefined,
+        ...(typeof step.guardrail_code === "string" && step.guardrail_code
+          ? { guardrail_code: step.guardrail_code }
+          : {}),
+        source: "MCP",
+        timestamp: run.at.toISOString(),
+      });
+      if (items.length >= clamped) return items;
+    }
+  }
+  return items;
 }

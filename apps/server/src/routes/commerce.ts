@@ -7,6 +7,7 @@ import {
   getDb,
   getMenu,
   listGuardrailEvents,
+  listRecentTraces,
   listOrders,
   listUserPreferences,
   placeOrder,
@@ -188,6 +189,10 @@ export async function registerCommerceRoutes(
 
   app.get("/api/preferences", { preHandler: requireAuth }, async (req) => {
     return { preferences: await listUserPreferences(resolveDb(), req.authUserId!, 3) };
+  });
+
+  app.get("/api/traces", { preHandler: requireAuth }, async (req) => {
+    return { traces: await listRecentTraces(resolveDb(), req.authUserId!) };
   });
 
   app.get("/api/guardrail-events", { preHandler: requireAuth }, async (req) => {

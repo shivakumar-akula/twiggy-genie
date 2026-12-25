@@ -6,7 +6,8 @@ import {
   getStoredToken, joinGroupOrderApi, loadGroupIntoCartApi, switchGroupRestaurantApi, updateProfileApi,
   type GroupCatalogDish, type GroupCatalogRestaurant, type GroupOrderView,
 } from "../../lib/api";
-import { getDishImage, getRestaurantImage, handleImageFallback } from "../../lib/images";
+import { formatAllergen, formatAllergens } from "../../lib/badges";
+import { CategoryHeroCard } from "../CategoryCard";
 import { useTheme } from "../../lib/theme";
 
 interface GroupOrderPageProps { token: string; }
@@ -75,7 +76,7 @@ export function GroupOrderPage({ token }: GroupOrderPageProps) {
       const res = await joinGroupOrderApi(token, { display_name: joinName.trim(), diet: joinDiet, allergens: joinAllergens });
       setMemberId(res.member_id);
       try { localStorage.setItem(`twiggy_group_member_${token}`, res.member_id); } catch { /* ignore */ }
-      setFeedback({ kind: "success", message: `Joined! Safety lock updated to ${formatDiet(res.effective_diet)}${res.effective_allergens.length ? ` · No ${res.effective_allergens.join(", ")}` : ""}.` });
+      setFeedback({ kind: "success", message: `Joined! Safety lock updated to ${formatDiet(res.effective_diet)}${res.effective_allergens.length ? ` · No ${formatAllergens(res.effective_allergens)}` : ""}.` });
       await loadGroupAndCatalog(selectedRestId);
     } catch (err) {
       setFeedback({ kind: "error", message: err instanceof Error ? err.message : "Could not join group" });
@@ -134,13 +135,14 @@ export function GroupOrderPage({ token }: GroupOrderPageProps) {
   const hostCity = group?.host_city ?? "Bengaluru";
   const currentDeliverable = selectedRest ? selectedRest.deliverable !== false : group?.restaurant ? group.restaurant.deliverable !== false : true;
   const safetyLockText = group
-    ? `Group Safety Lock: ${formatDiet(group.effective_diet)}${group.effective_allergens.length ? ` • No ${group.effective_allergens.join(", ")}` : " • No Allergens Blocked"}`
+    ? `Group Safety Lock: ${formatDiet(group.effective_diet)}${group.effective_allergens.length ? ` • No ${formatAllergens(group.effective_allergens)}` : " • No Allergens Blocked"}`
     : "Loading safety lock…";
 
   return (
     <div className="min-h-screen bg-[#F7F7F9] text-[#1A1D23] dark:bg-[#0B0D12] dark:text-slate-100">
-      <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 shadow-sm sm:px-6 dark:border-slate-800 dark:bg-[#11151E]">
-        <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-[#11151E]">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 overflow-hidden px-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
           <a href="/" className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-[#FC8019] hover:text-[#FC8019] dark:border-slate-700 dark:bg-[#141923] dark:text-slate-300">
             <ArrowLeft className="h-3.5 w-3.5" /> Cockpit
           </a>
@@ -149,13 +151,14 @@ export function GroupOrderPage({ token }: GroupOrderPageProps) {
             <h1 className="text-sm font-extrabold tracking-tight text-[#1A1D23] dark:text-white">Twiggy Genie <span className="font-semibold text-slate-400">Group Order</span></h1>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <button type="button" onClick={toggleTheme} title="Toggle light/dark theme" className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:border-[#FC8019] hover:text-[#FC8019] dark:border-slate-700 dark:bg-[#141923] dark:text-slate-300">
             {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
           <button type="button" onClick={() => void loadGroupAndCatalog(selectedRestId)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-[#141923] dark:text-slate-300 dark:hover:bg-slate-800">
             <RefreshCw className="h-3.5 w-3.5" /> Refresh
           </button>
+        </div>
         </div>
       </header>
 
@@ -179,7 +182,7 @@ export function GroupOrderPage({ token }: GroupOrderPageProps) {
                 <div className="flex flex-wrap items-center gap-1.5">
                   {group.members.map((m) => (
                     <span key={m.id} className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${m.id === memberId ? "border-[#FC8019] bg-[#FFF4EB] text-[#FC8019] dark:bg-[#FC8019]/15" : "border-emerald-200 bg-white text-emerald-900 dark:border-emerald-800 dark:bg-[#0E121A] dark:text-emerald-200"}`}>
-                      <Users className="h-3 w-3" />{m.display_name} · {formatDiet(m.diet)}{m.allergens.length > 0 ? ` (no ${m.allergens.join("/")})` : ""}
+                      <Users className="h-3 w-3" />{m.display_name} · {formatDiet(m.diet)}{m.allergens.length > 0 ? ` (no ${formatAllergens(m.allergens)})` : ""}
                     </span>
                   ))}
                 </div>
@@ -202,7 +205,7 @@ export function GroupOrderPage({ token }: GroupOrderPageProps) {
                 {!activeMember && (
                   <form onSubmit={(e) => void handleJoin(e)} className="rounded-2xl border border-[#FFD3B0] bg-white p-5 shadow-sm dark:border-[#FC8019]/40 dark:bg-[#141923]">
                     <h2 className="mb-1 text-sm font-bold text-[#1A1D23] dark:text-white">Join this group order</h2>
-                    <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">Add your diet &amp; allergens — the group safety lock tightens automatically.</p>
+                    <p className="mb-4 text-xs text-slate-500 dark:text-slate-300">Add your diet &amp; allergens — the group safety lock tightens automatically.</p>
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">Your name</label>
@@ -221,7 +224,7 @@ export function GroupOrderPage({ token }: GroupOrderPageProps) {
                       <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">Allergens to block</label>
                       <div className="flex flex-wrap gap-1.5">
                         {COMMON_ALLERGENS.map((a) => (
-                          <button key={a} type="button" onClick={() => setJoinAllergens((p) => (p.includes(a) ? p.filter((x) => x !== a) : [...p, a]))} className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${joinAllergens.includes(a) ? "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-700 dark:bg-rose-950/60 dark:text-rose-200" : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-[#0E121A] dark:text-slate-400"}`}>{a}</button>
+                          <button key={a} type="button" onClick={() => setJoinAllergens((p) => (p.includes(a) ? p.filter((x) => x !== a) : [...p, a]))} className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${joinAllergens.includes(a) ? "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-700 dark:bg-rose-950/60 dark:text-rose-200" : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-[#0E121A] dark:text-slate-300"}`}>{formatAllergen(a)}</button>
                         ))}
                       </div>
                     </div>
@@ -241,7 +244,7 @@ export function GroupOrderPage({ token }: GroupOrderPageProps) {
                           {currentDeliverable ? " — Deliverable" : ` — Not deliverable to your ${hostCity} address`}
                         </p>
                       )}
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{hiddenCount > 0 ? `${hiddenCount} dishes hidden automatically by the group safety lock` : "Showing safe options only"}</p>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-300">{hiddenCount > 0 ? `${hiddenCount} dishes hidden automatically by the group safety lock` : "Showing safe options only"}</p>
                     </div>
 
                     {restaurants.length > 0 && (
@@ -275,7 +278,7 @@ export function GroupOrderPage({ token }: GroupOrderPageProps) {
                   )}
 
                   {selectedRest && group.items.length > 0 && (
-                    <p className="mb-3 text-[11px] text-slate-500 dark:text-slate-400">Note: Switching restaurants clears the current group cart items and locks the new restaurant.</p>
+                    <p className="mb-3 text-[11px] text-slate-500 dark:text-slate-300">Note: Switching restaurants clears the current group cart items and locks the new restaurant.</p>
                   )}
 
                   {!selectedRest ? (
@@ -283,14 +286,14 @@ export function GroupOrderPage({ token }: GroupOrderPageProps) {
                       {restaurants.map((r) => (
                         <button key={r.id} type="button" onClick={() => void loadGroupAndCatalog(r.id)} className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-left transition hover:border-[#FC8019] hover:shadow-md dark:border-slate-800 dark:bg-[#0E121A]">
                           <div className="aspect-[16/10] w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
-                            <img src={getRestaurantImage(r.cuisine[0] ?? "North Indian", r.id)} alt={r.name} onError={handleImageFallback} className="h-full w-full object-cover" />
+                            <CategoryHeroCard cuisine={r.cuisine[0] ?? "North Indian"} title={r.name} />
                           </div>
                           <div className="p-3.5">
                             <div className="flex items-center justify-between gap-2">
                               <span className="truncate text-sm font-bold text-[#1A1D23] dark:text-white">{r.name}</span>
                               <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">★ {r.rating.toFixed(1)}</span>
                             </div>
-                            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{r.cuisine.join(", ")} · {r.city}{r.distance_km !== undefined ? ` · ${r.distance_km} km` : ""} · {r.safe_dish_count ?? 0} safe dishes</p>
+                            <p className="mt-1 text-xs text-slate-500 dark:text-slate-300">{r.cuisine.join(", ")} · {r.city}{r.distance_km !== undefined ? ` · ${r.distance_km} km` : ""} · {r.safe_dish_count ?? 0} safe dishes</p>
                           </div>
                         </button>
                       ))}
@@ -298,16 +301,16 @@ export function GroupOrderPage({ token }: GroupOrderPageProps) {
                   ) : (
                     <div className="space-y-3">
                       {dishes.length === 0 ? (
-                        <p className="rounded-xl bg-[#F7F7F9] p-6 text-center text-xs text-slate-500 dark:bg-[#0E121A] dark:text-slate-400">No dishes at this restaurant satisfy the group&apos;s current safety lock.</p>
+                        <p className="rounded-xl bg-[#F7F7F9] p-6 text-center text-xs text-slate-500 dark:bg-[#0E121A] dark:text-slate-300">No dishes at this restaurant satisfy the group&apos;s current safety lock.</p>
                       ) : dishes.map((d) => (
                         <div key={d.id} className="flex items-center gap-3.5 rounded-2xl border border-slate-200 p-3 transition hover:border-slate-300 dark:border-slate-800 dark:bg-[#0E121A]">
-                          <img src={getDishImage(d.name, selectedRest.cuisine[0], d.id)} alt={d.name} onError={handleImageFallback} className="h-16 w-16 shrink-0 rounded-xl bg-slate-100 object-cover dark:bg-slate-800" />
+                          <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700"><CategoryHeroCard cuisine={selectedRest.cuisine[0] ?? "Indian"} title={d.name} compact /></div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
                               <span className={`inline-block h-2.5 w-2.5 rounded-sm border ${d.is_veg ? "border-emerald-600 bg-emerald-500" : "border-rose-600 bg-rose-500"}`} />
                               <p className="truncate text-sm font-bold text-[#1A1D23] dark:text-white">{d.name}</p>
                             </div>
-                            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">₹{d.price_inr.toFixed(0)} · Spice {d.spice_level}/5{d.is_jain ? " · Jain" : ""}</p>
+                            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-300">₹{d.price_inr.toFixed(0)} · Spice {d.spice_level}/5{d.is_jain ? " · Jain-friendly" : ""}</p>
                           </div>
                           <button type="button" disabled={busy || !currentDeliverable} onClick={() => void handleAddDish(d.id)} className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#FC8019] bg-[#FFF4EB] px-3 py-1.5 text-xs font-bold text-[#FC8019] transition hover:bg-[#FC8019] hover:text-white disabled:cursor-not-allowed disabled:opacity-40 dark:bg-[#FC8019]/15">
                             <Plus className="h-3.5 w-3.5" /> {currentDeliverable ? "Add" : "Out of range"}
@@ -334,7 +337,7 @@ export function GroupOrderPage({ token }: GroupOrderPageProps) {
                       <div key={item.id} className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2 text-xs dark:border-slate-800">
                         <div className="min-w-0">
                           <p className="font-semibold text-[#1A1D23] dark:text-slate-100">{item.qty}× {item.dish_name}</p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400">Added by {item.member_name}</p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-300">Added by {item.member_name}</p>
                         </div>
                         <span className="shrink-0 font-bold tabular-nums text-[#1A1D23] dark:text-white">₹{item.line_total_inr.toFixed(0)}</span>
                       </div>

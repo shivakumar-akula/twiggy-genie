@@ -59,7 +59,7 @@ export function CartPanel({ cart, preview, deliveryAddress, actionBusy, onSetQty
             <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center dark:border-slate-700">
               <ShoppingBag className="mx-auto mb-2.5 h-8 w-8 text-slate-300 dark:text-slate-600" />
               <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Your cart is empty</p>
-              <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500">Add dishes from Browse or Genie Chat</p>
+              <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-400">Add dishes from Browse or Genie Chat</p>
             </div>
           ) : (
             <div className="space-y-3.5">

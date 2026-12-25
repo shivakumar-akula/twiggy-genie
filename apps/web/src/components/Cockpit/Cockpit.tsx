@@ -6,12 +6,12 @@ import {
 import type { Diet, Profile } from "@twiggy/shared";
 import {
   addToCartApi, ApiError, cancelOrderApi, CITIES, clearCartApi, clearStoredAccountMeta, clearStoredToken,
-  COMMON_ALLERGENS, fetchCart, fetchGuardrailEvents, fetchOrder, fetchOrders, fetchPreferences, fetchProfile,
+  COMMON_ALLERGENS, fetchCart, fetchGuardrailEvents, fetchOrder, fetchOrders, fetchPreferences, fetchProfile, fetchTraces,
   getStoredAccountMeta, getStoredToken, placeOrderApi, previewOrderApi, setCartItemQtyApi, setStoredAccountMeta,
   setStoredToken, updateProfileApi,
   type AccountMeta, type CartView, type GuardrailEventItem, type OrderSnapshot, type PreferenceItem, type PreviewOrderResponse,
 } from "../../lib/api";
-import { getGuardrailBadge } from "../../lib/badges";
+import { formatAllergen, formatAllergens, getGuardrailBadge, isSafetyGuardrailCode } from "../../lib/badges";
 import { openOrderStream, streamAgentChat, type TraceEntry } from "../../lib/sse";
 import { useTheme } from "../../lib/theme";
 import { AuthScreen } from "../AuthScreen";
@@ -84,6 +84,18 @@ export function Cockpit() {
     });
   }, []);
 
+  const hydrateTraces = useCallback(async (tok: string) => {
+    try {
+      const persisted = await fetchTraces(tok);
+      if (persisted.length === 0) return;
+      setTraces((prev) => {
+        const seen = new Set(prev.map((t) => t.id));
+        const extra = persisted.filter((t) => !seen.has(t.id));
+        return extra.length > 0 ? [...extra.reverse(), ...prev] : prev;
+      });
+    } catch { /* ignore */ }
+  }, []);
+
   const refreshSideData = useCallback(async (tok: string) => {
     try {
       const [c, p, g, ords] = await Promise.all([fetchCart(tok), fetchPreferences(tok), fetchGuardrailEvents(tok), fetchOrders(tok)]);
@@ -105,8 +117,9 @@ export function Cockpit() {
         try {
           const p = await fetchProfile(stored);
           setToken(stored); setProfile(p); syncDraftFromProfile(p);
-          const [c, pref, g, ords] = await Promise.all([fetchCart(stored), fetchPreferences(stored), fetchGuardrailEvents(stored), fetchOrders(stored)]);
+          const [c, pref, g, ords, tr] = await Promise.all([fetchCart(stored), fetchPreferences(stored), fetchGuardrailEvents(stored), fetchOrders(stored), fetchTraces(stored).catch(() => [])]);
           setCart(c); setPreferences(pref); setGuardrailEvents(g); setOrders(ords);
+          if (tr.length > 0) setTraces(tr);
           if (c.items.length > 0) setCartOpen(true);
           if (ords[0]) setActiveOrder(ords[0]);
           return;
@@ -120,6 +133,9 @@ export function Cockpit() {
   }, []);
 
   useEffect(() => { void boot(); }, [boot]);
+  useEffect(() => {
+    if (activeView === "trace" && token) void hydrateTraces(token);
+  }, [activeView, token, hydrateTraces]);
   useEffect(() => {
     if (traces.length === 0) return;
     setTracePulse(true);
@@ -152,8 +168,9 @@ export function Cockpit() {
     setMessages([]); setTraces([]); setPreview(null); setActiveOrder(null); setOrders([]); setCart(null); setSanitizedIds([]);
     setActiveView("chat"); setCartOpen(false); setProfileRefreshKey((k) => k + 1);
     try {
-      const [c, pref, g, ords] = await Promise.all([fetchCart(session.token), fetchPreferences(session.token), fetchGuardrailEvents(session.token), fetchOrders(session.token)]);
+      const [c, pref, g, ords, tr] = await Promise.all([fetchCart(session.token), fetchPreferences(session.token), fetchGuardrailEvents(session.token), fetchOrders(session.token), fetchTraces(session.token).catch(() => [])]);
       setCart(c); setPreferences(pref); setGuardrailEvents(g); setOrders(ords);
+      if (tr.length > 0) setTraces(tr);
       if (c.items.length > 0) setCartOpen(true);
       if (ords[0]) setActiveOrder(ords[0]);
     } catch { /* ignore */ }
@@ -176,7 +193,7 @@ export function Cockpit() {
         default_budget: draftBudget.trim() && Number.isFinite(budgetNum) && budgetNum > 0 ? Math.round(budgetNum) : null,
       });
       setProfile(updated); setPrefsOpen(false); setProfileRefreshKey((k) => k + 1);
-      pushToast({ kind: "success", title: "Preferences updated", message: `${updated.city} · ${updated.diet}${updated.allergens.length ? ` · Allergy: ${updated.allergens.join(", ")}` : ""}` });
+      pushToast({ kind: "success", title: "Preferences updated", message: `${updated.city} · ${updated.diet}${updated.allergens.length ? ` · Allergy: ${formatAllergens(updated.allergens)}` : ""}` });
       await refreshSideData(token);
     } catch (err) {
       pushToast({ kind: "error", title: "Update failed", message: err instanceof Error ? err.message : "Could not save preferences" });
@@ -337,14 +354,16 @@ export function Cockpit() {
   };
 
   const cartItemCount = cart?.items.reduce((sum, i) => sum + i.qty, 0) ?? 0;
-  const blockedCount = Math.max(guardrailEvents.filter((e) => e.code !== "SANITIZED").length, traces.filter((t) => Boolean(t.guardrail_code)).length);
+  const dbSafetyCount = guardrailEvents.filter((e) => isSafetyGuardrailCode(e.code)).length;
+  const traceSafetyCount = traces.filter((t) => t.guardrail_code && isSafetyGuardrailCode(t.guardrail_code)).length;
+  const blockedCount = Math.max(dbSafetyCount, traceSafetyCount);
   const sanitizedCount = new Set([...guardrailEvents.filter((e) => e.code === "SANITIZED").map((e) => String((e.detail as { restaurant_id?: unknown })?.restaurant_id ?? e.id)), ...sanitizedIds]).size;
   const hasLiveOrder = Boolean(activeOrder && activeOrder.status !== "DELIVERED" && activeOrder.status !== "CANCELLED");
 
   if (!bootLoading && (!token || !profile)) {
     return <AuthScreen initialError={bootError} onAuthenticated={(session) => void handleAuthenticated(session)} />;
   }
-  const railBtn = (active: boolean) => `relative flex w-full flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-bold transition ${active ? "bg-[#FFF4EB] text-[#FC8019] dark:bg-[#FC8019]/15" : "text-slate-500 hover:bg-slate-100 hover:text-[#1A1D23] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"}`;
+  const railBtn = (active: boolean) => `relative flex w-full flex-col items-center gap-1 rounded-xl px-1 py-2 text-[11px] font-medium whitespace-nowrap transition ${active ? "bg-[#FFF4EB] text-[#FC8019] dark:bg-[#FC8019]/15" : "text-slate-500 hover:bg-slate-100 hover:text-[#1A1D23] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"}`;
 
   return (
     <div className="flex h-screen overflow-hidden bg-[#F7F7F9] text-[#1A1D23] dark:bg-[#0B0D12] dark:text-slate-100">
@@ -361,19 +380,19 @@ export function Cockpit() {
       </div>
 
       {/* Far-left 64px Icon Rail (desktop) */}
-      <nav className="hidden w-16 shrink-0 flex-col items-center justify-between border-r border-slate-200 bg-white px-1.5 py-3 lg:flex dark:border-slate-800 dark:bg-[#11151E]">
+      <nav className="hidden w-[82px] shrink-0 flex-col items-center justify-between border-r border-slate-200 bg-white px-2 py-3 lg:flex dark:border-slate-800 dark:bg-[#11151E]">
         <div className="flex w-full flex-col items-center gap-1.5">
           <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-[#FC8019] text-white shadow-sm"><Sparkles className="h-5 w-5" /></div>
-          <button type="button" onClick={() => setActiveView("chat")} className={railBtn(activeView === "chat")}><MessageSquare className="h-5 w-5" /><span>Chat</span></button>
-          <button type="button" onClick={() => setActiveView("browse")} className={railBtn(activeView === "browse")}><UtensilsCrossed className="h-5 w-5" /><span>Browse</span></button>
-          <button type="button" onClick={() => setActiveView("orders")} className={railBtn(activeView === "orders")}>
+          <button type="button" title="Genie Chat" onClick={() => setActiveView("chat")} className={railBtn(activeView === "chat")}><MessageSquare className="h-5 w-5" /><span>Chat</span></button>
+          <button type="button" title="Browse Restaurants" onClick={() => setActiveView("browse")} className={railBtn(activeView === "browse")}><UtensilsCrossed className="h-5 w-5" /><span>Browse</span></button>
+          <button type="button" title="Orders & Live Tracker" onClick={() => setActiveView("orders")} className={railBtn(activeView === "orders")}>
             <Package className="h-5 w-5" /><span>Orders</span>
             {hasLiveOrder && <span className="absolute right-2 top-1.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#11151E]" />}
             {orders.length > 0 && !hasLiveOrder && <span className="absolute right-1.5 top-1 rounded-full bg-slate-200 px-1 text-[9px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-200">{orders.length}</span>}
           </button>
-          <button type="button" onClick={() => setGroupOpen(true)} className={railBtn(false)}><Users className="h-5 w-5" /><span>Group</span></button>
+          <button type="button" title="Start or Join a Group Order" onClick={() => setGroupOpen(true)} className={railBtn(false)}><Users className="h-5 w-5" /><span>Group</span></button>
           <div className="my-1.5 h-px w-8 bg-slate-200 dark:bg-slate-800" />
-          <button type="button" onClick={() => setActiveView("trace")} className={railBtn(activeView === "trace")}>
+          <button type="button" title="MCP & REST Trace Inspector" onClick={() => setActiveView("trace")} className={railBtn(activeView === "trace")}>
             <Activity className="h-5 w-5" /><span>Trace</span>
             {traces.length > 0 && <span className={`absolute right-1 top-1 rounded-full px-1 text-[9px] font-bold tabular-nums ${tracePulse ? "animate-pulse bg-[#FC8019] text-white" : "bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900"}`}>{traces.length}</span>}
           </button>
@@ -403,18 +422,18 @@ export function Cockpit() {
                 <span className="truncate font-semibold text-[#1A1D23] dark:text-white">{profile.city}</span>
                 <span className="hidden text-slate-300 md:inline dark:text-slate-600">·</span>
                 <span className="hidden capitalize md:inline">{profile.diet}</span>
-                {profile.allergens.length > 0 && <><span className="hidden text-slate-300 md:inline dark:text-slate-600">·</span><span className="hidden text-rose-600 md:inline dark:text-rose-400">Allergy: {profile.allergens.join(", ")}</span></>}
+                {profile.allergens.length > 0 && <><span className="hidden text-slate-300 md:inline dark:text-slate-600">·</span><span className="hidden text-rose-600 md:inline dark:text-rose-400">Allergy: {formatAllergens(profile.allergens)}</span></>}
                 {profile.default_budget && <><span className="hidden text-slate-300 xl:inline dark:text-slate-600">·</span><span className="hidden tabular-nums xl:inline">₹{profile.default_budget}</span></>}
               </button>
             )}
             {profile && (
               <button type="button" onClick={() => setActiveView("trace")} title="Open Guardrails & MCP Trace" className="hidden shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 transition hover:border-emerald-400 lg:inline-flex dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                {blockedCount > 0 || sanitizedCount > 0 ? <span className="tabular-nums">{blockedCount} blocked · {sanitizedCount} sanitized</span> : <span>Guardrails active</span>}
+                {blockedCount > 0 || sanitizedCount > 0 ? <span className="tabular-nums">{blockedCount} safety blocked · {sanitizedCount} sanitized</span> : <span>Guardrails active</span>}
               </button>
             )}
             <button type="button" onClick={() => setConnectOpen(true)} className="hidden shrink-0 items-center gap-1.5 rounded-xl border border-[#FFD3B0] bg-[#FFF4EB] px-3 py-1.5 text-xs font-bold text-[#FC8019] transition hover:bg-[#FC8019] hover:text-white sm:inline-flex dark:border-[#FC8019]/40 dark:bg-[#FC8019]/15"><Plug className="h-3.5 w-3.5" /> Connect MCP</button>
-            <button type="button" onClick={() => setCartOpen((o) => !o)} className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${cartOpen ? "border-[#FC8019] bg-[#FC8019] text-white" : "border-slate-200 bg-white text-[#1A1D23] hover:border-[#FC8019] dark:border-slate-700 dark:bg-[#141923] dark:text-slate-100"}`}>
+            <button type="button" title="Toggle Cart drawer" onClick={() => setCartOpen((o) => !o)} className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${cartOpen ? "border-[#FC8019] bg-[#FC8019] text-white" : "border-slate-200 bg-white text-[#1A1D23] hover:border-[#FC8019] dark:border-slate-700 dark:bg-[#141923] dark:text-slate-100"}`}>
               <ShoppingBag className="h-3.5 w-3.5" /><span className="tabular-nums">Cart · {cartItemCount}</span>
             </button>
             <button type="button" onClick={toggleTheme} title="Toggle Theme" className="rounded-xl border border-slate-200 p-1.5 text-slate-600 lg:hidden dark:border-slate-700 dark:text-slate-300">{isDark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}</button>
@@ -470,7 +489,7 @@ export function Cockpit() {
               </div>
               <label className="block space-y-1"><span className="font-medium text-slate-500 dark:text-slate-400">Delivery Address</span><input type="text" value={draftAddress} onChange={(e) => setDraftAddress(e.target.value)} placeholder="e.g. 12th Main, Indiranagar" className="w-full rounded-lg border border-slate-200 bg-[#F7F7F9] px-2.5 py-1.5 font-medium text-[#1A1D23] dark:border-slate-700 dark:bg-[#0E121A] dark:text-white" /></label>
               <label className="block space-y-1"><span className="font-medium text-slate-500 dark:text-slate-400">Default Budget (₹)</span><input type="number" min={50} value={draftBudget} onChange={(e) => setDraftBudget(e.target.value)} className="w-full rounded-lg border border-slate-200 bg-[#F7F7F9] px-2.5 py-1.5 font-medium text-[#1A1D23] tabular-nums dark:border-slate-700 dark:bg-[#0E121A] dark:text-white" /></label>
-              <div className="space-y-1.5"><span className="font-medium text-slate-500 dark:text-slate-400">Blocked Allergens</span><div className="flex flex-wrap gap-1.5">{COMMON_ALLERGENS.map((a) => <button key={a} type="button" onClick={() => setDraftAllergens((p) => (p.includes(a) ? p.filter((x) => x !== a) : [...p, a]))} className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${draftAllergens.includes(a) ? "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-700 dark:bg-rose-950/60 dark:text-rose-200" : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-[#0E121A] dark:text-slate-400"}`}>{a}</button>)}</div></div>
+              <div className="space-y-1.5"><span className="font-medium text-slate-500 dark:text-slate-400">Blocked Allergens</span><div className="flex flex-wrap gap-1.5">{COMMON_ALLERGENS.map((a) => <button key={a} type="button" onClick={() => setDraftAllergens((p) => (p.includes(a) ? p.filter((x) => x !== a) : [...p, a]))} className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${draftAllergens.includes(a) ? "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-700 dark:bg-rose-950/60 dark:text-rose-200" : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-[#0E121A] dark:text-slate-400"}`}>{formatAllergen(a)}</button>)}</div></div>
               <button type="button" disabled={actionBusy} onClick={() => void handleSaveProfile()} className="w-full rounded-xl bg-[#FC8019] py-2 font-bold text-white transition hover:bg-[#E56F0E] disabled:opacity-50">Save</button>
             </div>
           </div>
