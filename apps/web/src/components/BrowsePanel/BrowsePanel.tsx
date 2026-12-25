@@ -166,6 +166,29 @@ export function BrowsePanel({
     };
   }, [token, selectedRestId, refreshKey]);
 
+  const safeRestaurants = useMemo(
+    () => restaurants.filter((r) => (r.safe_dish_count ?? r.matching_dish_count) > 0),
+    [restaurants],
+  );
+  const incompatibleRestaurants = useMemo(
+    () => restaurants.filter((r) => (r.safe_dish_count ?? r.matching_dish_count) === 0),
+    [restaurants],
+  );
+  const visibleRestaurants = useMemo(
+    () => (showIncompatible ? [...safeRestaurants, ...incompatibleRestaurants] : safeRestaurants),
+    [showIncompatible, safeRestaurants, incompatibleRestaurants],
+  );
+  const restaurantImages = useMemo(() => assignRestaurantImages(visibleRestaurants), [visibleRestaurants]);
+  const totalDishCount = useMemo(
+    () => restaurants.reduce((sum, r) => sum + (r.total_dish_count ?? 25), 0),
+    [restaurants],
+  );
+  const totalSafeDishes = useMemo(
+    () => restaurants.reduce((sum, r) => sum + (r.safe_dish_count ?? r.matching_dish_count), 0),
+    [restaurants],
+  );
+  const totalHiddenDishes = Math.max(0, totalDishCount - totalSafeDishes);
+
   if (selectedRestId) {
     const restCuisine = menu?.restaurant.cuisine[0] ?? "";
     const isDeliverable = menu?.restaurant.deliverable !== false;
@@ -352,13 +375,6 @@ export function BrowsePanel({
     );
   }
 
-  const safeRestaurants = restaurants.filter((r) => (r.safe_dish_count ?? r.matching_dish_count) > 0);
-  const incompatibleRestaurants = restaurants.filter((r) => (r.safe_dish_count ?? r.matching_dish_count) === 0);
-  const visibleRestaurants = showIncompatible ? [...safeRestaurants, ...incompatibleRestaurants] : safeRestaurants;
-  const restaurantImages = useMemo(() => assignRestaurantImages(visibleRestaurants), [visibleRestaurants]);
-  const totalDishCount = restaurants.reduce((sum, r) => sum + (r.total_dish_count ?? 25), 0);
-  const totalSafeDishes = restaurants.reduce((sum, r) => sum + (r.safe_dish_count ?? r.matching_dish_count), 0);
-  const totalHiddenDishes = Math.max(0, totalDishCount - totalSafeDishes);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-[#F7F7F9] dark:bg-[#0B0D12]">
