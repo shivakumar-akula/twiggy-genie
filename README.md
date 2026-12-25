@@ -139,7 +139,7 @@ pnpm eval --limit 3 --mode strict
 
 ## Features (M1–M6, G1–G3 & Bonus)
 
-- **Agent Cockpit UI:** Dual workspace (`Genie Chat` + `Browse Restaurants` across all 120 restaurants / 3,000 dishes / 6 cities / 8 cuisines with local verified cuisine and dish photos in `apps/web/public/food/` — zero hotlinking, sourced from Unsplash).
+- **Agent Cockpit UI:** Dual workspace (`Genie Chat` + `Browse Restaurants` across all 120 restaurants / 3,000 dishes / 6 cities / 8 cuisines with 36 unique local verified dish/variant photos in `apps/web/public/food/dishes/` — zero hotlinking, sourced from Wikimedia Commons & Unsplash).
 - **G1 Streaming Trace:** SSE `/agent/chat` streams tokens, collapsible tool pills, latency, and colored guardrail badges (`Blocked: allergen`, `Injection Neutralized`, `> ₹2,000 re-confirm`).
 - **G2 Preference Memory:** `user_preferences` powers the `"Your usual?"` quick-reorder card.
 - **G3 Live Order Tracker (SSE):** `GET /api/orders/:id/stream` streams stateless 5-stage progress (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) with cancellation allowed until `PREPARING`.

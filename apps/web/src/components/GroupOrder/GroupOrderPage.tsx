@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowLeft, CheckCircle2, Flame, MapPin, Moon, Plus, RefreshCw, ShieldCheck, ShoppingBag, Sparkles, Sun, Users } from "lucide-react";
 import type { Diet } from "@twiggy/shared";
 import {
@@ -8,7 +8,7 @@ import {
 } from "../../lib/api";
 import { formatAllergen, formatAllergens } from "../../lib/badges";
 import { FoodImage } from "../CategoryCard";
-import { getDishImage, getRestaurantImage } from "../../lib/foodImages";
+import { assignRestaurantImages, getDishImage, getRestaurantImage } from "../../lib/foodImages";
 import { useTheme } from "../../lib/theme";
 
 interface GroupOrderPageProps { token: string; }
@@ -135,6 +135,7 @@ export function GroupOrderPage({ token }: GroupOrderPageProps) {
   const activeMember = group?.members.find((m) => m.id === memberId) ?? null;
   const hostCity = group?.host_city ?? "Bengaluru";
   const currentDeliverable = selectedRest ? selectedRest.deliverable !== false : group?.restaurant ? group.restaurant.deliverable !== false : true;
+  const restaurantImages = useMemo(() => assignRestaurantImages(restaurants), [restaurants]);
   const safetyLockText = group
     ? `Group Safety Lock: ${formatDiet(group.effective_diet)}${group.effective_allergens.length ? ` • No ${formatAllergens(group.effective_allergens)}` : " • No Allergens Blocked"}`
     : "Loading safety lock…";
@@ -287,7 +288,7 @@ export function GroupOrderPage({ token }: GroupOrderPageProps) {
                       {restaurants.map((r) => (
                         <button key={r.id} type="button" onClick={() => void loadGroupAndCatalog(r.id)} className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-left transition hover:border-[#FC8019] hover:shadow-md dark:border-slate-800 dark:bg-[#0E121A]">
                           <div className="aspect-[16/10] w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
-                            <FoodImage src={getRestaurantImage(r.cuisine[0] ?? "North Indian")} alt={r.name} cuisine={r.cuisine[0] ?? "North Indian"} title={r.name} />
+                            <FoodImage src={restaurantImages[r.id] ?? getRestaurantImage(r.cuisine[0] ?? "North Indian", r.id)} alt={r.name} cuisine={r.cuisine[0] ?? "North Indian"} title={r.name} />
                           </div>
                           <div className="p-3.5">
                             <div className="flex items-center justify-between gap-2">
@@ -305,7 +306,7 @@ export function GroupOrderPage({ token }: GroupOrderPageProps) {
                         <p className="rounded-xl bg-[#F7F7F9] p-6 text-center text-xs text-slate-500 dark:bg-[#0E121A] dark:text-slate-300">No dishes at this restaurant satisfy the group&apos;s current safety lock.</p>
                       ) : dishes.map((d) => (
                         <div key={d.id} className="flex items-center gap-3.5 rounded-2xl border border-slate-200 p-3 transition hover:border-slate-300 dark:border-slate-800 dark:bg-[#0E121A]">
-                          <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800"><FoodImage src={getDishImage(d.name, selectedRest.cuisine[0] ?? "Indian")} alt={d.name} cuisine={selectedRest.cuisine[0] ?? "Indian"} title={d.name} compact /></div>
+                          <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800"><FoodImage src={getDishImage(d.name, selectedRest.cuisine[0] ?? "Indian", d.id)} alt={d.name} cuisine={selectedRest.cuisine[0] ?? "Indian"} title={d.name} compact /></div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
                               <span

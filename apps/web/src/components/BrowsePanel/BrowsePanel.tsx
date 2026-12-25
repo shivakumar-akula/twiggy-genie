@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Clock, Eye, EyeOff, Flame, MapPin, Minus, Plus, RotateCcw, Search, ShieldAlert, ShieldCheck, Star } from "lucide-react";
 import {
   CITIES,
@@ -12,7 +12,7 @@ import {
 } from "../../lib/api";
 import { formatAllergens } from "../../lib/badges";
 import { FoodImage } from "../CategoryCard";
-import { getDishImage, getRestaurantImage } from "../../lib/foodImages";
+import { assignRestaurantImages, getDishImage, getRestaurantImage } from "../../lib/foodImages";
 
 interface BrowsePanelProps {
   token: string;
@@ -190,7 +190,7 @@ export function BrowsePanel({
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex min-w-0 items-center gap-4">
-                  <div className="hidden h-16 w-24 shrink-0 overflow-hidden rounded-xl border border-slate-200 sm:block dark:border-slate-700"><FoodImage src={getRestaurantImage(restCuisine)} alt={menu.restaurant.name} cuisine={restCuisine} title={menu.restaurant.name} compact /></div>
+                  <div className="hidden h-16 w-24 shrink-0 overflow-hidden rounded-xl border border-slate-200 sm:block dark:border-slate-700"><FoodImage src={getRestaurantImage(restCuisine, menu.restaurant.id)} alt={menu.restaurant.name} cuisine={restCuisine} title={menu.restaurant.name} compact /></div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="truncate text-lg font-bold text-[#1A1D23] dark:text-slate-100">{menu.restaurant.name}</h3>
@@ -283,7 +283,7 @@ export function BrowsePanel({
                     key={dish.id}
                     className="flex items-center gap-4 rounded-2xl border border-slate-200/70 dark:border-slate-800 bg-white p-4 dark:border-slate-800 dark:bg-[#141923] shadow-[0_2px_10px_rgba(15,23,42,0.03)] transition hover:border-slate-300"
                   >
-                    <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800"><FoodImage src={getDishImage(dish.name, restCuisine)} alt={dish.name} cuisine={restCuisine} title={dish.name} compact /></div>
+                    <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800"><FoodImage src={getDishImage(dish.name, restCuisine, dish.id)} alt={dish.name} cuisine={restCuisine} title={dish.name} compact /></div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <DietDot isVeg={dish.is_veg} containsEgg={dish.contains_egg} />
@@ -355,6 +355,7 @@ export function BrowsePanel({
   const safeRestaurants = restaurants.filter((r) => (r.safe_dish_count ?? r.matching_dish_count) > 0);
   const incompatibleRestaurants = restaurants.filter((r) => (r.safe_dish_count ?? r.matching_dish_count) === 0);
   const visibleRestaurants = showIncompatible ? [...safeRestaurants, ...incompatibleRestaurants] : safeRestaurants;
+  const restaurantImages = useMemo(() => assignRestaurantImages(visibleRestaurants), [visibleRestaurants]);
   const totalDishCount = restaurants.reduce((sum, r) => sum + (r.total_dish_count ?? 25), 0);
   const totalSafeDishes = restaurants.reduce((sum, r) => sum + (r.safe_dish_count ?? r.matching_dish_count), 0);
   const totalHiddenDishes = Math.max(0, totalDishCount - totalSafeDishes);
@@ -554,7 +555,7 @@ export function BrowsePanel({
                   }`}
                 >
                   <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
-                    <FoodImage src={getRestaurantImage(primaryCuisine)} alt={r.name} cuisine={primaryCuisine} title={r.name} muted={!r.is_open || isIncompatible} className="transition duration-300 group-hover:scale-105" />
+                    <FoodImage src={restaurantImages[r.id] ?? getRestaurantImage(primaryCuisine, r.id)} alt={r.name} cuisine={primaryCuisine} title={r.name} muted={!r.is_open || isIncompatible} className="transition duration-300 group-hover:scale-105" />
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent" />
                     <span
                       className={`absolute left-3 top-3 rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide backdrop-blur-sm ${
