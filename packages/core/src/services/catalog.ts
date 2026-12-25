@@ -70,6 +70,7 @@ export interface SafeRestaurantSummary {
   eta_min: number | null;
   max_safe_eta_min: number | null;
   min_price_inr: number | null;
+  popular_dish: { name: string; price_inr: number } | null;
   matching_dish_count: number;
   safe_dish_count: number;
   total_dish_count: number;
@@ -231,8 +232,11 @@ export async function searchRestaurants(
     );
     const minEta = deliverable && etaCandidates.length > 0 ? Math.min(...etaCandidates) : null;
     const maxEta = deliverable && etaCandidates.length > 0 ? Math.max(...etaCandidates) : null;
-    const minPricePaise =
-      matchingDishes.length > 0 ? Math.min(...matchingDishes.map((d) => d.pricePaise)) : null;
+    const minPriceDish =
+      matchingDishes.length > 0
+        ? [...matchingDishes].sort((a, b) => a.pricePaise - b.pricePaise)[0]!
+        : null;
+    const minPricePaise = minPriceDish ? minPriceDish.pricePaise : null;
     const hasSafeVeg = safeDishes.some((d) => d.isVeg && !d.containsEgg);
     const isPureVeg = restDishes.length > 0 && restDishes.every((d) => d.isVeg && !d.containsEgg);
 
@@ -257,6 +261,7 @@ export async function searchRestaurants(
       eta_min: minEta,
       max_safe_eta_min: maxEta,
       min_price_inr: minPricePaise !== null ? minPricePaise / 100 : null,
+      popular_dish: minPriceDish ? { name: minPriceDish.nameClean, price_inr: Math.round(minPriceDish.pricePaise) / 100 } : null,
       matching_dish_count: matchingDishes.length,
       safe_dish_count: safeDishes.length,
       total_dish_count: restDishes.length,
@@ -285,7 +290,7 @@ export async function getMenu(
   userId: string,
   input: GetMenuInput,
 ): Promise<{
-  restaurant: Omit<SafeRestaurantSummary, "min_price_inr" | "matching_dish_count" | "safe_dish_count" | "total_dish_count" | "has_safe_veg" | "is_pure_veg" | "incompatible_reason" | "max_safe_eta_min">;
+  restaurant: Omit<SafeRestaurantSummary, "min_price_inr" | "popular_dish" | "matching_dish_count" | "safe_dish_count" | "total_dish_count" | "has_safe_veg" | "is_pure_veg" | "incompatible_reason" | "max_safe_eta_min">;
   dishes: SafeDishDto[];
   hidden_for_safety: number;
   total_dish_count: number;

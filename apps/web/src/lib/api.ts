@@ -76,6 +76,7 @@ export interface RestaurantSummary {
   eta_min?: number | null;
   max_safe_eta_min?: number | null;
   min_price_inr: number | null;
+  popular_dish?: { name: string; price_inr: number } | null;
   matching_dish_count: number;
   safe_dish_count?: number;
   total_dish_count?: number;
@@ -104,7 +105,7 @@ export interface DishItem {
 }
 
 export interface MenuResponse {
-  restaurant: Omit<RestaurantSummary, "min_price_inr" | "matching_dish_count" | "safe_dish_count" | "total_dish_count" | "has_safe_veg" | "is_pure_veg" | "incompatible_reason" | "max_safe_eta_min">;
+  restaurant: Omit<RestaurantSummary, "min_price_inr" | "popular_dish" | "matching_dish_count" | "safe_dish_count" | "total_dish_count" | "has_safe_veg" | "is_pure_veg" | "incompatible_reason" | "max_safe_eta_min">;
   dishes: DishItem[];
   hidden_for_safety: number;
   total_dish_count?: number;

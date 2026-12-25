@@ -87,6 +87,7 @@ const restaurantSummarySchema = z.object({
   eta_min: z.number().nullable().optional(),
   max_safe_eta_min: z.number().nullable().optional(),
   min_price_inr: z.number().nullable(),
+  popular_dish: z.object({ name: z.string(), price_inr: z.number() }).nullable().optional(),
   matching_dish_count: z.number(),
   safe_dish_count: z.number().optional(),
   total_dish_count: z.number().optional(),

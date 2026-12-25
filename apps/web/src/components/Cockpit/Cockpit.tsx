@@ -385,16 +385,16 @@ export function Cockpit() {
           <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-[#FC8019] text-white shadow-sm"><Sparkles className="h-5 w-5" /></div>
           <button type="button" title="Genie Chat" onClick={() => setActiveView("chat")} className={railBtn(activeView === "chat")}><MessageSquare className="h-5 w-5" /><span>Chat</span></button>
           <button type="button" title="Browse Restaurants" onClick={() => setActiveView("browse")} className={railBtn(activeView === "browse")}><UtensilsCrossed className="h-5 w-5" /><span>Browse</span></button>
-          <button type="button" title="Orders & Live Tracker" onClick={() => setActiveView("orders")} className={railBtn(activeView === "orders")}>
+          <button type="button" title={orders.length > 0 ? `Orders & Live Tracker (${orders.length})` : "Orders & Live Tracker"} onClick={() => setActiveView("orders")} className={railBtn(activeView === "orders")}>
             <Package className="h-5 w-5" /><span>Orders</span>
             {hasLiveOrder && <span className="absolute right-2 top-1.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#11151E]" />}
-            {orders.length > 0 && !hasLiveOrder && <span className="absolute right-1.5 top-1 rounded-full bg-slate-200 px-1 text-[9px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-200">{orders.length}</span>}
+            {orders.length > 0 && !hasLiveOrder && <span className="absolute right-1.5 top-1 rounded-full bg-slate-200 px-1 text-[9px] font-bold tabular-nums text-slate-700 dark:bg-slate-700 dark:text-slate-200">{orders.length > 9 ? "9+" : orders.length}</span>}
           </button>
           <button type="button" title="Start or Join a Group Order" onClick={() => setGroupOpen(true)} className={railBtn(false)}><Users className="h-5 w-5" /><span>Group</span></button>
           <div className="my-1.5 h-px w-8 bg-slate-200 dark:bg-slate-800" />
-          <button type="button" title="MCP & REST Trace Inspector" onClick={() => setActiveView("trace")} className={railBtn(activeView === "trace")}>
+          <button type="button" title={traces.length > 0 ? `MCP & REST Trace Inspector (${traces.length})` : "MCP & REST Trace Inspector"} onClick={() => setActiveView("trace")} className={railBtn(activeView === "trace")}>
             <Activity className="h-5 w-5" /><span>Trace</span>
-            {traces.length > 0 && <span className={`absolute right-1 top-1 rounded-full px-1 text-[9px] font-bold tabular-nums ${tracePulse ? "animate-pulse bg-[#FC8019] text-white" : "bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900"}`}>{traces.length}</span>}
+            {traces.length > 0 && <span className={`absolute right-1 top-1 rounded-full px-1 text-[9px] font-bold tabular-nums ${tracePulse ? "animate-pulse bg-[#FC8019] text-white" : "bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900"}`}>{traces.length > 9 ? "9+" : traces.length}</span>}
           </button>
         </div>
         <div className="flex w-full flex-col items-center gap-1.5">

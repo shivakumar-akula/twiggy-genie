@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, ArrowLeft, CheckCircle2, MapPin, Moon, Plus, RefreshCw, ShieldCheck, ShoppingBag, Sparkles, Sun, Users } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, Flame, MapPin, Moon, Plus, RefreshCw, ShieldCheck, ShoppingBag, Sparkles, Sun, Users } from "lucide-react";
 import type { Diet } from "@twiggy/shared";
 import {
   addGroupItemApi, ApiError, CITIES, COMMON_ALLERGENS, fetchGroupCatalog, fetchGroupOrder,
@@ -7,7 +7,8 @@ import {
   type GroupCatalogDish, type GroupCatalogRestaurant, type GroupOrderView,
 } from "../../lib/api";
 import { formatAllergen, formatAllergens } from "../../lib/badges";
-import { CategoryHeroCard } from "../CategoryCard";
+import { FoodImage } from "../CategoryCard";
+import { getDishImage, getRestaurantImage } from "../../lib/foodImages";
 import { useTheme } from "../../lib/theme";
 
 interface GroupOrderPageProps { token: string; }
@@ -286,7 +287,7 @@ export function GroupOrderPage({ token }: GroupOrderPageProps) {
                       {restaurants.map((r) => (
                         <button key={r.id} type="button" onClick={() => void loadGroupAndCatalog(r.id)} className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-left transition hover:border-[#FC8019] hover:shadow-md dark:border-slate-800 dark:bg-[#0E121A]">
                           <div className="aspect-[16/10] w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
-                            <CategoryHeroCard cuisine={r.cuisine[0] ?? "North Indian"} title={r.name} />
+                            <FoodImage src={getRestaurantImage(r.cuisine[0] ?? "North Indian")} alt={r.name} cuisine={r.cuisine[0] ?? "North Indian"} title={r.name} />
                           </div>
                           <div className="p-3.5">
                             <div className="flex items-center justify-between gap-2">
@@ -304,13 +305,30 @@ export function GroupOrderPage({ token }: GroupOrderPageProps) {
                         <p className="rounded-xl bg-[#F7F7F9] p-6 text-center text-xs text-slate-500 dark:bg-[#0E121A] dark:text-slate-300">No dishes at this restaurant satisfy the group&apos;s current safety lock.</p>
                       ) : dishes.map((d) => (
                         <div key={d.id} className="flex items-center gap-3.5 rounded-2xl border border-slate-200 p-3 transition hover:border-slate-300 dark:border-slate-800 dark:bg-[#0E121A]">
-                          <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700"><CategoryHeroCard cuisine={selectedRest.cuisine[0] ?? "Indian"} title={d.name} compact /></div>
+                          <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800"><FoodImage src={getDishImage(d.name, selectedRest.cuisine[0] ?? "Indian")} alt={d.name} cuisine={selectedRest.cuisine[0] ?? "Indian"} title={d.name} compact /></div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
-                              <span className={`inline-block h-2.5 w-2.5 rounded-sm border ${d.is_veg ? "border-emerald-600 bg-emerald-500" : "border-rose-600 bg-rose-500"}`} />
+                              <span
+                                className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border ${d.is_veg ? "border-emerald-600" : d.contains_egg ? "border-amber-500" : "border-rose-600"}`}
+                                title={d.is_veg ? "Veg" : d.contains_egg ? "Egg" : "Non-veg"}
+                              >
+                                <span className={`h-2 w-2 rounded-full ${d.is_veg ? "bg-emerald-600" : d.contains_egg ? "bg-amber-500" : "bg-rose-600"}`} />
+                              </span>
                               <p className="truncate text-sm font-bold text-[#1A1D23] dark:text-white">{d.name}</p>
                             </div>
-                            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-300">₹{d.price_inr.toFixed(0)} · Spice {d.spice_level}/5{d.is_jain ? " · Jain-friendly" : ""}</p>
+                            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-300">
+                              <span className="font-bold text-[#1A1D23] dark:text-slate-100 tabular-nums">₹{d.price_inr.toFixed(0)}</span>
+                              {d.spice_level > 0 && (
+                                <span className="inline-flex items-center gap-0.5" title={`Spice ${Math.min(d.spice_level, 5)}/5`}>
+                                  {Array.from({ length: 5 }).map((_, i) => (
+                                    <Flame key={i} className={`h-3 w-3 ${i < Math.min(d.spice_level, 5) ? "fill-[#FC8019] text-[#FC8019]" : "text-slate-300 dark:text-slate-600"}`} />
+                                  ))}
+                                </span>
+                              )}
+                              {d.is_jain && (
+                                <span className="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">Jain-friendly</span>
+                              )}
+                            </div>
                           </div>
                           <button type="button" disabled={busy || !currentDeliverable} onClick={() => void handleAddDish(d.id)} className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#FC8019] bg-[#FFF4EB] px-3 py-1.5 text-xs font-bold text-[#FC8019] transition hover:bg-[#FC8019] hover:text-white disabled:cursor-not-allowed disabled:opacity-40 dark:bg-[#FC8019]/15">
                             <Plus className="h-3.5 w-3.5" /> {currentDeliverable ? "Add" : "Out of range"}
