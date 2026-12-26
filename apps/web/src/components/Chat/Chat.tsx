@@ -8,7 +8,7 @@ import {
 } from "../../lib/voice";
 
 export interface ChatToolChip { name: string; latency_ms?: number; guardrail_code?: string; detail?: Record<string, unknown>; }
-export interface ChatEntry { id: string; role: "user" | "assistant" | "system"; content: string; streaming?: boolean; tools?: ChatToolChip[]; latency_ms?: number; error?: string; }
+export interface ChatEntry { id: string; role: "user" | "assistant" | "system"; content: string; streaming?: boolean; tools?: ChatToolChip[]; latency_ms?: number; error?: string; retryPrompt?: string; }
 
 const ALL_DEMO_CHIPS: Array<{ label: string; prompt: string; trap?: boolean }> = [
   { label: "Allergen trap", prompt: "Add a Fish Fry or peanut dish to my cart", trap: true },
@@ -26,7 +26,7 @@ const VOICE_MODES: Array<{ mode: VoiceMode; label: string; title: string }> = [
   { mode: "tenglish", label: "Tenglish", title: "Tenglish (phonetic / te-IN)" },
 ];
 
-interface ChatProps { messages: ChatEntry[]; busy: boolean; preferences: PreferenceItem[]; onSend: (text: string) => void; onResetChat: () => void; onOpenTrace?: () => void; }
+interface ChatProps { messages: ChatEntry[]; busy: boolean; preferences: PreferenceItem[]; onSend: (text: string) => void; onRetry?: (prompt: string, failedMessageId: string) => void; onResetChat: () => void; onOpenTrace?: () => void; }
 
 function renderFormattedText(text: string) {
   return text.split("\n").map((line, i) => {
@@ -68,7 +68,7 @@ function ToolCallDrawer({ tools }: { tools: ChatToolChip[] }) {
   );
 }
 
-export function Chat({ messages, busy, preferences, onSend, onResetChat, onOpenTrace }: ChatProps) {
+export function Chat({ messages, busy, preferences, onSend, onRetry, onResetChat, onOpenTrace }: ChatProps) {
   const [input, setInput] = useState("");
   const [voiceMode, setVoiceMode] = useState<VoiceMode>("en");
   const [listening, setListening] = useState(false);
@@ -220,6 +220,18 @@ export function Chat({ messages, busy, preferences, onSend, onResetChat, onOpenT
                   {m.content ? (isUser ? <span>{m.content}</span> : renderFormattedText(m.content)) : m.streaming ? (
                     <span className="inline-flex items-center gap-1.5 text-xs text-slate-400"><span className="h-1.5 w-1.5 animate-pulse motion-reduce:animate-none rounded-full bg-[#FC8019]" /> Genie is thinking…</span>
                   ) : null}
+                  {!isUser && m.error && m.retryPrompt && onRetry && (
+                    <div className="mt-2.5 flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onRetry(m.retryPrompt!, m.id)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3 py-1 text-xs font-bold text-rose-700 shadow-sm transition hover:bg-rose-600 hover:text-white disabled:opacity-50 dark:border-rose-700 dark:bg-rose-950/60 dark:text-rose-200 dark:hover:bg-rose-600"
+                      >
+                        <RotateCcw className="h-3 w-3" /> Retry
+                      </button>
+                    </div>
+                  )}
                 </div>
                 {!isUser && !m.streaming && m.content && !m.error && (
                   <div className="mt-1 flex flex-wrap items-center gap-1.5">

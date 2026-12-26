@@ -62,7 +62,12 @@ export async function registerAgentRoutes(
         emit: (evt) => writeSse(reply.raw, evt),
       });
     } catch (err) {
-      req.log.error({ err: err instanceof Error ? err.message.replace(/scrypt\$\S+/g, "scrypt$[redacted]") : err }, "agent chat failed");
+      const e = err as { name?: string; status?: number; code?: string | number; message?: string };
+      console.error("[agent] chat failed:", {
+        name: e?.name ?? "Error",
+        status: e?.status ?? e?.code ?? null,
+        message: String(e?.message ?? err).replace(/scrypt\$\S+/g, "scrypt$[redacted]").slice(0, 300),
+      });
       const code = err instanceof TwiggyError ? err.code : isTransientDbError(err) ? "SERVICE_UNAVAILABLE" : "INTERNAL_ERROR";
       const message =
         err instanceof TwiggyError

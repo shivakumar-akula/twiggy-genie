@@ -32,6 +32,7 @@ export const SAFETY_GUARDRAIL_CODES = new Set<string>([
   "BLOCKED_DIET",
   "REAUTH_REQUIRED_HIGH_VALUE",
   "PROMPT_INJECTION",
+  "OFF_TOPIC_REDIRECT",
   "CONFIRMATION_INVALID",
   "CONFIRMATION_EXPIRED",
   "CONFIRMATION_REQUIRED",
@@ -96,6 +97,16 @@ export function getGuardrailBadge(code: string, detail?: Record<string, unknown>
       return {
         label: "Confirm required",
         className: "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-800",
+      };
+    case "OFF_TOPIC_REDIRECT":
+      return {
+        label: "Out of scope",
+        className: "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-800",
+      };
+    case "PROMPT_INJECTION":
+      return {
+        label: "Blocked: prompt injection",
+        className: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-200 dark:border-rose-800",
       };
     case "SANITIZED":
       return {

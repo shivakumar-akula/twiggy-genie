@@ -15,6 +15,8 @@ export const GUARDRAIL_CODES = [
   "NOT_FOUND",
   "INVALID_INPUT",
   "SANITIZED",
+  "OFF_TOPIC_REDIRECT",
+  "PROMPT_INJECTION",
 ] as const;
 
 export type GuardrailCode = (typeof GUARDRAIL_CODES)[number];

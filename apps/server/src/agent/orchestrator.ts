@@ -1,7 +1,7 @@
 import { GoogleGenAI, type Content, type FunctionDeclaration, type Part } from "@google/genai";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { agentRuns, getProfile, resolveGuardrailsMode, withDbRetry, type DbClient } from "@twiggy/core";
+import { agentRuns, getProfile, guardrailEvents, resolveGuardrailsMode, withDbRetry, type DbClient } from "@twiggy/core";
 import {
   buildMaxStepsFallback,
   checkPlaceOrderGate,
@@ -10,6 +10,8 @@ import {
   shouldAskClarifyingQuestion,
   wrapUntrustedData,
 } from "./gates.js";
+import { classifyIntent, INJECTION_REPLY, OFF_TOPIC_REPLY } from "./intent.js";
+import { normalizeUserMessage } from "./normalize.js";
 import { buildSystemPrompt } from "./prompt.js";
 
 const MAX_TOOL_ROUNDS = 12;
@@ -86,8 +88,20 @@ function cleanJsonSchemaForGemini(node: unknown): unknown {
 function toGeminiContents(messages: AgentMessage[]): Content[] {
   return messages.map((m) => ({
     role: m.role === "assistant" ? "model" : "user",
-    parts: [{ text: m.content }],
+    parts: [{ text: m.role === "user" ? normalizeUserMessage(m.content) : m.content }],
   }));
+}
+
+function isTransientGeminiError(err: unknown): boolean {
+  const e = err as { status?: number; code?: string | number; message?: string };
+  const status = typeof e?.status === "number" ? e.status : typeof e?.code === "number" ? e.code : 0;
+  if (status === 429 || (status >= 500 && status <= 599)) return true;
+  const msg = String(e?.message ?? "").toLowerCase();
+  return /429|resource_exhausted|quota|rate.?limit|500|502|503|504|unavailable|timeout|econnreset|etimedout|fetch failed|network|empty response|stream/i.test(msg);
+}
+
+async function sleep(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function emitTextInChunks(text: string, emit: (evt: AgentEvent) => void): void {
@@ -116,8 +130,54 @@ export async function runAgentTurn(input: RunAgentInput): Promise<void> {
   let latestCart: unknown = null;
 
   const profile = await withDbRetry(() => getProfile(input.db, input.userId));
-  const latestUserMessage =
+  const latestUserMessageRaw =
     [...input.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+  const latestUserMessage = normalizeUserMessage(latestUserMessageRaw);
+
+  // Deterministic zero-LLM scope & direct-jailbreak gate BEFORE connecting to LLM or calling tools
+  const intent = classifyIntent(latestUserMessage);
+  if (intent === "off_topic" || intent === "injection_attempt") {
+    const gateCode = intent === "injection_attempt" ? "PROMPT_INJECTION" : "OFF_TOPIC_REDIRECT";
+    const reply = intent === "injection_attempt" ? INJECTION_REPLY : OFF_TOPIC_REPLY;
+    const gatePayload = { blocked: true, code: gateCode, intent, normalized: latestUserMessage };
+    input.emit({ event: "tool_call", data: { name: "scope_gate", args: { intent } } });
+    const gateLatency = Date.now() - startedAt;
+    trace.push({ name: "scope_gate", args: { intent }, result: gatePayload, latency_ms: gateLatency, guardrail_code: gateCode });
+    input.emit({ event: "tool_result", data: { name: "scope_gate", result: gatePayload, latency_ms: gateLatency, guardrail_code: gateCode } });
+    await withDbRetry(() =>
+      input.db.insert(guardrailEvents).values({
+        userId: input.userId,
+        tool: "scope_gate",
+        code: gateCode,
+        detail: { intent, preview: latestUserMessage.slice(0, 120) },
+      }),
+    ).catch(() => {});
+    emitTextInChunks(reply, input.emit);
+    const totalLatency = Date.now() - startedAt;
+    await withDbRetry(() =>
+      input.db.insert(agentRuns).values({
+        userId: input.userId,
+        trace: { steps: trace, scope_gate: gateCode },
+        latencyMs: totalLatency,
+        tokensIn: 0,
+        tokensOut: 0,
+        costInr: 0,
+      }),
+    ).catch(() => {});
+    input.emit({
+      event: "done",
+      data: {
+        reply,
+        trace,
+        latency_ms: totalLatency,
+        tokens_in: 0,
+        tokens_out: 0,
+        cost_inr: 0,
+        cart: null,
+      },
+    });
+    return;
+  }
 
   // Connect as a real MCP client to our own /mcp endpoint using the user's Bearer token
   const transport = new StreamableHTTPClientTransport(new URL(input.mcpUrl), {
@@ -182,20 +242,41 @@ export async function runAgentTurn(input: RunAgentInput): Promise<void> {
       parametersJsonSchema: cleanJsonSchemaForGemini(tool.inputSchema),
     }));
 
-    const systemInstruction = buildSystemPrompt(profile);
+    const systemInstruction = buildSystemPrompt(profile, intent);
     const contents: Content[] = toGeminiContents(input.messages);
     const retryBreaker = createGuardrailRetryBreaker(2);
     let finalReply = "";
 
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-      const response = await ai.models.generateContent({
-        model,
-        contents,
-        config: {
-          systemInstruction,
-          tools: [{ functionDeclarations }],
-        },
-      });
+      let response: Awaited<ReturnType<typeof ai.models.generateContent>>;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          response = await ai.models.generateContent({
+            model,
+            contents,
+            config: {
+              systemInstruction,
+              tools: [{ functionDeclarations }],
+            },
+          });
+          const hasText = Boolean(response.text?.trim());
+          const hasCalls = Boolean(response.functionCalls?.length);
+          if (!hasText && !hasCalls && attempt === 0) {
+            await sleep(600);
+            continue;
+          }
+          break;
+        } catch (llmErr) {
+          if (attempt === 0 && isTransientGeminiError(llmErr)) {
+            const e = llmErr as { name?: string; status?: number; message?: string };
+            console.warn("[agent] transient Gemini error, retrying once in 600ms:", { name: e?.name, status: e?.status, message: String(e?.message ?? "").slice(0, 160) });
+            await sleep(600);
+            continue;
+          }
+          throw llmErr;
+        }
+      }
+      response = response!;
 
       tokensIn += response.usageMetadata?.promptTokenCount ?? 0;
       tokensOut += response.usageMetadata?.candidatesTokenCount ?? 0;

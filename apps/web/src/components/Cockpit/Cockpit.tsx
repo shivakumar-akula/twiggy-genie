@@ -337,7 +337,7 @@ export function Cockpit() {
           }
           void refreshSideData(token);
         },
-        onError: (err) => setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, content: err.message, streaming: false, error: err.message } : m))),
+        onError: (err) => setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, content: err.message || "Something went wrong while running Genie. Please retry.", streaming: false, error: err.message || "error", retryPrompt: text } : m))),
       });
     } finally { setChatBusy(false); }
   };
@@ -489,7 +489,7 @@ export function Cockpit() {
 
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <main className="min-w-0 flex-1 overflow-hidden">
-            {activeView === "chat" && <Chat messages={messages} busy={chatBusy} preferences={preferences} onSend={(t) => void handleSend(t)} onResetChat={() => { setMessages([]); setTraces([]); }} onOpenTrace={() => setActiveView("trace")} />}
+            {activeView === "chat" && <Chat messages={messages} busy={chatBusy} preferences={preferences} onSend={(t) => void handleSend(t)} onRetry={(prompt, failedId) => { setMessages((prev) => prev.filter((m) => m.id !== failedId)); void handleSend(prompt); }} onResetChat={() => { setMessages([]); setTraces([]); }} onOpenTrace={() => setActiveView("trace")} />}
             {activeView === "browse" && token && profile && <BrowsePanel token={token} userCity={profile.city} diet={profile.diet} allergens={profile.allergens} refreshKey={profileRefreshKey} cart={cart} actionBusy={actionBusy} onAddDish={(r, d) => void handleAddDish(r, d)} onSetQty={(r, d, q) => void handleSetQty(r, d, q)} onOpenProfile={() => { syncDraftFromProfile(profile); setPrefsOpen(true); }} onSanitizedIds={handleSanitizedIds} />}
             {activeView === "orders" && <OrdersView orders={orders} activeOrder={activeOrder} actionBusy={actionBusy} onCancelOrder={(id) => void handleCancelOrder(id)} onSelectOrder={(id) => void handleSelectOrder(id)} onReorderOrder={(o) => void handleReorderOrder(o)} onBrowse={() => setActiveView("browse")} />}
             {activeView === "trace" && <div className="h-full overflow-hidden bg-[#F7F7F9] dark:bg-[#0B0D12]"><TracePanel traces={traces} guardrailEvents={guardrailEvents} /></div>}

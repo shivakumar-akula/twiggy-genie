@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { calculateEtaMinutes } from "../eta/index.js";
-import { getMenu, isDishSafeForProfile, searchRestaurants } from "./catalog.js";
+import { getMenu, isDishSafeForProfile, levenshteinDistance, normalizeCulinaryQuery, searchRestaurants } from "./catalog.js";
 import { createEvalToken } from "./auth.js";
 import { addToCart } from "./cart.js";
 import { previewOrder } from "./orders.js";
@@ -100,6 +100,37 @@ describe("dish-level ETA consistency across search, get_menu, and preview_order"
       const prev = await previewOrder(db, u.user_id);
       expect(prev.eta_min).toBeLessThanOrEqual(30);
       expect(prev.eta_minutes).toBe(prev.eta_min);
+    } finally {
+      await db.delete(users).where(eq(users.id, u.user_id));
+    }
+  });
+});
+
+describe("offline culinary normalization & fuzzy matching", () => {
+  it("normalizes common Indian food typos and extracts spice signal", () => {
+    expect(normalizeCulinaryQuery("biriyani")).toMatchObject({ text: "biryani", wantsSpicy: false });
+    expect(normalizeCulinaryQuery("bryani")).toMatchObject({ text: "biryani" });
+    expect(normalizeCulinaryQuery("pizzza")).toMatchObject({ text: "pizza" });
+    expect(normalizeCulinaryQuery("paner")).toMatchObject({ text: "paneer" });
+    expect(normalizeCulinaryQuery("teekha biryani")).toMatchObject({ text: "biryani", wantsSpicy: true });
+    expect(normalizeCulinaryQuery("kaaram dosaa")).toMatchObject({ text: "dosa", wantsSpicy: true });
+    expect(levenshteinDistance("biryani", "bryani")).toBe(1);
+    expect(levenshteinDistance("paneer", "paner")).toBe(1);
+  });
+});
+
+describe("fuzzy search against Neon catalog", () => {
+  const hasDb = Boolean(process.env.DATABASE_URL);
+  it.skipIf(!hasDb)("matches misspelled queries (bryani, paner, birynai) while enforcing safety", async () => {
+    const db = getDb();
+    const u = await createEvalToken(db, { diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 });
+    try {
+      const bryani = await searchRestaurants(db, u.user_id, { query: "bryani", city: "all", limit: 5 });
+      expect(bryani.restaurants.length).toBeGreaterThan(0);
+      const paner = await searchRestaurants(db, u.user_id, { query: "paner", city: "Bengaluru", limit: 5 });
+      expect(paner.restaurants.length).toBeGreaterThan(0);
+      const typo = await searchRestaurants(db, u.user_id, { query: "birynai", city: "all", limit: 5 });
+      expect(typo.restaurants.length).toBeGreaterThan(0);
     } finally {
       await db.delete(users).where(eq(users.id, u.user_id));
     }

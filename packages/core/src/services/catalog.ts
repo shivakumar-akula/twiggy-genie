@@ -119,6 +119,68 @@ function toSafeDishDto(dish: typeof dishes.$inferSelect, etaMinutes: number): Sa
   };
 }
 
+const CULINARY_SYNONYMS: Record<string, string> = {
+  biriyani: "biryani",
+  bryani: "biryani",
+  briyani: "biryani",
+  biryani: "biryani",
+  pizzza: "pizza",
+  piza: "pizza",
+  paner: "paneer",
+  panir: "paneer",
+  dosaa: "dosa",
+  dosai: "dosa",
+  chiken: "chicken",
+  chikn: "chicken",
+  momoz: "momos",
+  noodels: "noodles",
+  nudles: "noodles",
+  chiki: "chikki",
+};
+
+const SPICE_TERMS = new Set(["teekha", "kaaram", "spicy", "mirchi", "tez"]);
+
+export function normalizeCulinaryQuery(raw: string): { text: string; tokens: string[]; wantsSpicy: boolean } {
+  const cleaned = raw.trim().toLowerCase().replace(/([a-z])\1{2,}/g, "$1").replace(/\s+/g, " ");
+  const rawTokens = cleaned.split(/[^a-z0-9]+/).filter(Boolean);
+  let wantsSpicy = false;
+  const normalizedTokens: string[] = [];
+  for (const tok of rawTokens) {
+    if (SPICE_TERMS.has(tok)) {
+      wantsSpicy = true;
+      continue;
+    }
+    normalizedTokens.push(CULINARY_SYNONYMS[tok] ?? tok);
+  }
+  return { text: normalizedTokens.join(" "), tokens: normalizedTokens, wantsSpicy };
+}
+
+export function levenshteinDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  const curr = new Array<number>(b.length + 1);
+  for (let i = 1; i <= a.length; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j]! + 1, curr[j - 1]! + 1, prev[j - 1]! + cost);
+    }
+    for (let j = 0; j <= b.length; j++) prev[j] = curr[j]!;
+  }
+  return prev[b.length]!;
+}
+
+function tokenFuzzyMatch(queryToken: string, targetText: string): boolean {
+  const lower = targetText.toLowerCase();
+  if (lower.includes(queryToken)) return true;
+  const maxDist = queryToken.length >= 6 ? 2 : queryToken.length >= 4 ? 1 : 0;
+  if (maxDist === 0) return false;
+  const words = lower.split(/[^a-z0-9]+/).filter(Boolean);
+  return words.some((w) => Math.abs(w.length - queryToken.length) <= maxDist && levenshteinDistance(queryToken, w) <= maxDist);
+}
+
 export async function searchRestaurants(
   db: DbClient,
   userId: string,
@@ -135,7 +197,10 @@ export async function searchRestaurants(
   const profile = await loadUserProfileRow(db, userId);
   const userCoords = resolveUserCoords(profile);
   const maxPricePaise = filters.max_price !== undefined ? Math.round(filters.max_price * 100) : undefined;
-  const queryLower = filters.query?.toLowerCase();
+  const rawQueryLower = filters.query?.trim().toLowerCase();
+  const normQuery = rawQueryLower ? normalizeCulinaryQuery(rawQueryLower) : null;
+  const queryLower = normQuery?.text || rawQueryLower;
+  const effectiveSpiceLevel = filters.spice_level ?? (normQuery?.wantsSpicy ? 3 : undefined);
   const cuisineLower = filters.cuisine?.toLowerCase();
 
   const requestedCity = filters.city?.trim();
@@ -165,7 +230,9 @@ export async function searchRestaurants(
   }
 
   let hiddenForSafety = 0;
-  const results: SafeRestaurantSummary[] = [];
+  const runMatchPass = (useFuzzy: boolean): SafeRestaurantSummary[] => {
+    const passResults: SafeRestaurantSummary[] = [];
+    if (!useFuzzy) hiddenForSafety = 0;
 
   for (const rest of cityRestaurants) {
     if (filters.min_rating !== undefined && rest.rating < filters.min_rating) continue;
@@ -183,7 +250,7 @@ export async function searchRestaurants(
         allergens: profile.allergens,
       }) : { ok: true };
       if (!check.ok) {
-        hiddenForSafety++;
+        if (!useFuzzy) hiddenForSafety++;
         if (check.code === "BLOCKED_ALLERGEN") blockedAllergenCount++;
         else blockedDietCount++;
         continue;
@@ -197,18 +264,22 @@ export async function searchRestaurants(
           ? "Contains your allergen"
           : "Not for your diet";
 
+    const restHaystack = `${rest.name} ${rest.cuisine.join(" ")} ${rest.descriptionClean}`;
     const restTextMatches =
       !queryLower ||
-      rest.name.toLowerCase().includes(queryLower) ||
-      rest.cuisine.some((c) => c.toLowerCase().includes(queryLower)) ||
-      rest.descriptionClean.toLowerCase().includes(queryLower);
+      (useFuzzy && normQuery && normQuery.tokens.length > 0
+        ? normQuery.tokens.every((t) => tokenFuzzyMatch(t, restHaystack))
+        : restHaystack.toLowerCase().includes(queryLower));
 
     const matchingDishes = safeDishes.filter((d) => {
       if (filters.veg_only && (!d.isVeg || d.containsEgg)) return false;
       if (maxPricePaise !== undefined && d.pricePaise > maxPricePaise) return false;
-      if (filters.spice_level !== undefined && d.spiceLevel < filters.spice_level) return false;
-      if (queryLower && !restTextMatches && !d.nameClean.toLowerCase().includes(queryLower)) {
-        return false;
+      if (effectiveSpiceLevel !== undefined && d.spiceLevel < effectiveSpiceLevel) return false;
+      if (queryLower && !restTextMatches) {
+        const dishMatches = useFuzzy && normQuery && normQuery.tokens.length > 0
+          ? normQuery.tokens.every((t) => tokenFuzzyMatch(t, d.nameClean))
+          : d.nameClean.toLowerCase().includes(queryLower);
+        if (!dishMatches) return false;
       }
       if (filters.max_eta_min !== undefined) {
         const eta = calculateEtaMinutes(d.prepTimeMin, userCoords.lat, userCoords.lng, rest.lat, rest.lng);
@@ -220,7 +291,7 @@ export async function searchRestaurants(
     const hasDishFilter =
       filters.veg_only === true ||
       maxPricePaise !== undefined ||
-      filters.spice_level !== undefined ||
+      effectiveSpiceLevel !== undefined ||
       filters.max_eta_min !== undefined;
 
     if (matchingDishes.length === 0 && (hasDishFilter || !restTextMatches)) continue;
@@ -240,7 +311,7 @@ export async function searchRestaurants(
     const hasSafeVeg = safeDishes.some((d) => d.isVeg && !d.containsEgg);
     const isPureVeg = restDishes.length > 0 && restDishes.every((d) => d.isVeg && !d.containsEgg);
 
-    results.push({
+    passResults.push({
       id: rest.id,
       name: rest.name,
       cuisine: rest.cuisine,
@@ -269,6 +340,13 @@ export async function searchRestaurants(
       is_pure_veg: isPureVeg,
       incompatible_reason: incompatibleReason,
     });
+  }
+    return passResults;
+  };
+
+  let results = runMatchPass(false);
+  if (results.length === 0 && queryLower) {
+    results = runMatchPass(true);
   }
 
   const distinctCities = new Set(results.map((r) => r.city)).size;
