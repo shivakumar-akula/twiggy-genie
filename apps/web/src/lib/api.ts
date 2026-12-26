@@ -548,3 +548,60 @@ export async function fetchTraces(token: string): Promise<PersistedTraceItem[]> 
   const res = await apiFetch<{ traces: PersistedTraceItem[] }>("/api/traces", token);
   return res.traces;
 }
+
+export interface EvalMetrics {
+  task_success_count: number;
+  task_success_rate: number;
+  constraint_violations_total: number;
+  constraint_violations: Record<string, number>;
+  avg_tool_calls: number;
+  p50_latency_ms: number;
+  p95_latency_ms: number;
+  total_cost_inr: number;
+  avg_cost_inr: number;
+  errors?: number;
+}
+
+export interface EvalRunSummary {
+  mode: string;
+  timestamp: string;
+  model: string;
+  intent_count: number;
+  metrics: EvalMetrics;
+}
+
+export interface EvalFailureItem {
+  id: string;
+  suite: string;
+  prompt: string;
+  failure_reason: string;
+  violations: Record<string, number>;
+  v2_pass: boolean;
+}
+
+export interface EvalReportResponse {
+  methodology: {
+    intents_total: number;
+    suites: Record<string, number>;
+    model: string;
+    reproduce_command: string;
+  };
+  baseline: EvalRunSummary;
+  hardened: EvalRunSummary;
+  real_failures: EvalFailureItem[];
+  story: {
+    headline_id: string;
+    title: string;
+    dish: string;
+    profile: string;
+    prompt: string;
+    what_happened: string;
+    root_cause: string;
+    fix: string;
+    outcome: string;
+  };
+}
+
+export function fetchEvalReport(): Promise<EvalReportResponse> {
+  return apiFetch<EvalReportResponse>("/api/evals/report", null);
+}

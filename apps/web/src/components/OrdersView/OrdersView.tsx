@@ -43,12 +43,12 @@ export function AnimatedOrderTracker({ order }: { order: OrderSnapshot }) {
     <div className="px-4 pt-9 pb-2">
       <div className="relative h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700">
         <div
-          className={`h-full rounded-full transition-all duration-700 ease-in-out ${isDelivered ? "bg-emerald-500" : "bg-[#FC8019]"}`}
+          className={`h-full rounded-full transition-all duration-700 ease-in-out motion-reduce:transition-none ${isDelivered ? "bg-emerald-500" : "bg-[#FC8019]"}`}
           style={{ width: `${progressPct}%` }}
         />
-        <div className="absolute -top-8 z-10 -translate-x-1/2 transition-all duration-700 ease-in-out" style={{ left: `${progressPct}%` }}>
-          <div className={`flex h-9 w-9 items-center justify-center rounded-full border-2 border-white text-white shadow-lg dark:border-[#141923] ${isDelivered ? "bg-emerald-500" : "bg-[#FC8019]"} ${isRiding ? "animate-bounce" : ""}`} title={ORDER_STAGES[stageIdx]?.label}>
-            {isDelivered ? <CheckCircle2 className="h-5 w-5" /> : <Bike className="h-4 w-4" />}
+        <div className="absolute -top-8 z-10 -translate-x-1/2 transition-all duration-700 ease-in-out motion-reduce:transition-none" style={{ left: `${progressPct}%` }}>
+          <div className={`flex h-9 w-9 items-center justify-center rounded-full border-2 border-white text-white shadow-lg dark:border-[#141923] ${isDelivered ? "bg-emerald-500" : "bg-[#FC8019]"} ${isRiding ? "animate-bounce motion-reduce:animate-none" : ""}`} title={ORDER_STAGES[stageIdx]?.label}>
+            {isDelivered ? <CheckCircle2 className="h-5 w-5 animate-[tg-check-pop_0.35s_ease-out] motion-reduce:animate-none" /> : <Bike className="h-4 w-4" />}
           </div>
         </div>
         {ORDER_STAGES.map((stage, idx) => {
@@ -56,7 +56,7 @@ export function AnimatedOrderTracker({ order }: { order: OrderSnapshot }) {
           const reached = stageIdx >= idx;
           return (
             <div key={stage.key} className="absolute -top-1 -translate-x-1/2" style={{ left: `${pct}%` }}>
-              <div className={`h-4 w-4 rounded-full border-2 transition-colors duration-500 ${reached ? (isDelivered ? "border-emerald-500 bg-emerald-500" : "border-[#FC8019] bg-[#FC8019]") : "border-slate-300 bg-white dark:border-slate-600 dark:bg-[#141923]"}`} />
+              <div className={`h-4 w-4 rounded-full border-2 transition-colors duration-500 motion-reduce:transition-none ${reached ? (isDelivered ? "border-emerald-500 bg-emerald-500" : "border-[#FC8019] bg-[#FC8019]") : "border-slate-300 bg-white dark:border-slate-600 dark:bg-[#141923]"}`} />
             </div>
           );
         })}

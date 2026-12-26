@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { Lock, MapPin, Minus, Plus, ShieldCheck, ShoppingBag, Trash2, X } from "lucide-react";
+import { CheckCircle2, Lock, MapPin, Minus, Plus, ShieldCheck, ShoppingBag, Trash2, X } from "lucide-react";
 import type { CartView, PreviewOrderResponse } from "../../lib/api";
 
 interface CartPanelProps {
   cart: CartView | null;
   preview: PreviewOrderResponse | null;
+  lastPlacedOrder?: { id: string; total_inr: number; eta_minutes: number } | null;
   deliveryAddress: string;
   actionBusy: boolean;
   onSetQty: (restaurantId: string, dishId: string, qty: number) => void;
@@ -14,7 +15,11 @@ interface CartPanelProps {
   onClose?: () => void;
 }
 
-export function CartPanel({ cart, preview, deliveryAddress, actionBusy, onSetQty, onClearCart, onPreview, onPlace, onClose }: CartPanelProps) {
+const PREVIEW_TTL_SEC = 300;
+const RING_R = 8;
+const RING_C = 2 * Math.PI * RING_R;
+
+export function CartPanel({ cart, preview, lastPlacedOrder, deliveryAddress, actionBusy, onSetQty, onClearCart, onPreview, onPlace, onClose }: CartPanelProps) {
   const [highValueAck, setHighValueAck] = useState(false);
   const [remainingSec, setRemainingSec] = useState<number | null>(null);
 
@@ -27,7 +32,10 @@ export function CartPanel({ cart, preview, deliveryAddress, actionBusy, onSetQty
   }, [preview?.expires_at]);
 
   const isExpired = remainingSec === 0;
-  const countdownText = remainingSec === null ? "5:00" : isExpired ? "Expired — preview again" : `Expires in ${Math.floor(remainingSec / 60)}:${String(remainingSec % 60).padStart(2, "0")}`;
+  const isWarning = remainingSec !== null && remainingSec > 0 && remainingSec <= 60;
+  const ratio = remainingSec === null ? 1 : Math.max(0, Math.min(1, remainingSec / PREVIEW_TTL_SEC));
+  const ringOffset = RING_C * (1 - ratio);
+  const countdownText = remainingSec === null ? "5:00" : isExpired ? "Expired — preview again" : `${Math.floor(remainingSec / 60)}:${String(remainingSec % 60).padStart(2, "0")}`;
   const hasItems = Boolean(cart && cart.items.length > 0 && cart.restaurant);
   const itemCount = cart?.items.reduce((sum, i) => sum + i.qty, 0) ?? 0;
 
@@ -55,6 +63,15 @@ export function CartPanel({ cart, preview, deliveryAddress, actionBusy, onSetQty
 
       <div className="min-h-0 flex-1 overflow-y-auto bg-[#F7F7F9] p-5 dark:bg-[#0B0D12]">
         <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-[#141923]">
+          {lastPlacedOrder && !hasItems && (
+            <div className="mb-3 flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 animate-[tg-check-pop_0.35s_ease-out] motion-reduce:animate-none dark:text-emerald-400" />
+              <div className="min-w-0">
+                <p className="font-bold">Order #{lastPlacedOrder.id.slice(0, 8)} placed</p>
+                <p className="text-[11px] tabular-nums opacity-85">₹{lastPlacedOrder.total_inr.toFixed(0)} · ETA {lastPlacedOrder.eta_minutes} min</p>
+              </div>
+            </div>
+          )}
           {!hasItems ? (
             <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center dark:border-slate-700">
               <ShoppingBag className="mx-auto mb-2.5 h-8 w-8 text-slate-300 dark:text-slate-600" />
@@ -101,15 +118,18 @@ export function CartPanel({ cart, preview, deliveryAddress, actionBusy, onSetQty
                   Preview Order
                 </button>
               ) : (
-                <div className={`space-y-2.5 rounded-xl border p-3.5 ${isExpired ? "border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/40" : "border-emerald-200 bg-emerald-50/70 dark:border-emerald-800/80 dark:bg-emerald-950/35"}`}>
+                <div className={`space-y-2.5 rounded-xl border p-3.5 transition-colors duration-300 motion-reduce:transition-none ${isExpired ? "border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/40" : isWarning ? "border-amber-300 bg-amber-50/75 dark:border-amber-700 dark:bg-amber-950/35" : "border-emerald-200 bg-emerald-50/70 dark:border-emerald-800/80 dark:bg-emerald-950/35"}`}>
                   <div className="flex items-start gap-2">
-                    <Lock className={`mt-0.5 h-4 w-4 shrink-0 ${isExpired ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`} />
-                    <div className={`text-xs ${isExpired ? "text-rose-900 dark:text-rose-200" : "text-emerald-950 dark:text-emerald-100"}`}>
-                      <div className="flex flex-wrap items-center gap-2">
+                    <Lock className={`mt-0.5 h-4 w-4 shrink-0 ${isExpired ? "text-rose-600 dark:text-rose-400" : isWarning ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"}`} />
+                    <div className={`min-w-0 flex-1 text-xs ${isExpired ? "text-rose-900 dark:text-rose-200" : isWarning ? "text-amber-950 dark:text-amber-100" : "text-emerald-950 dark:text-emerald-100"}`}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="font-bold">Hash-bound preview locked</p>
-                        <span className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums ${isExpired ? "bg-rose-100 text-rose-700 dark:bg-rose-900/70 dark:text-rose-200" : "bg-cyan-100 text-cyan-800 dark:bg-cyan-900/60 dark:text-cyan-200"}`}>{countdownText}</span>
+                        <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums ${isExpired ? "bg-rose-100 text-rose-700 dark:bg-rose-900/70 dark:text-rose-200" : isWarning ? "bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200"}`}>
+                          {!isExpired && (<svg width="18" height="18" viewBox="0 0 20 20" className="h-4 w-4 -rotate-90 shrink-0" aria-hidden="true"><circle cx="10" cy="10" r={RING_R} fill="none" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2.2" /><circle cx="10" cy="10" r={RING_R} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeDasharray={RING_C} strokeDashoffset={ringOffset} className="transition-[stroke-dashoffset] duration-1000 linear motion-reduce:transition-none" /></svg>)}
+                          {countdownText}
+                        </span>
                       </div>
-                      <p className={`mt-0.5 font-mono text-[10px] tabular-nums ${isExpired ? "text-rose-700 dark:text-rose-300" : "text-emerald-800 dark:text-emerald-300"}`}>₹{preview.total_inr.toFixed(0)} · ETA {preview.eta_minutes} min · #{preview.confirmation_id.slice(0, 8)}</p>
+                      <p className={`mt-0.5 font-mono text-[10px] tabular-nums ${isExpired ? "text-rose-700 dark:text-rose-300" : isWarning ? "text-amber-800 dark:text-amber-300" : "text-emerald-800 dark:text-emerald-300"}`}>₹{preview.total_inr.toFixed(0)} · ETA {preview.eta_minutes} min · #{preview.confirmation_id.slice(0, 8)}</p>
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-[11px] font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200">

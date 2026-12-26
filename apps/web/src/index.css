@@ -50,3 +50,32 @@ html.dark ::-webkit-scrollbar-thumb {
 html.dark ::-webkit-scrollbar-thumb:hover {
   background: rgb(71 85 105 / 0.95);
 }
+
+@keyframes tg-check-pop {
+  0% { transform: scale(0.7); opacity: 0; }
+  65% { transform: scale(1.1); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes tg-shield-flash {
+  0% { box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.75); }
+  50% { box-shadow: 0 0 0 5px rgba(251, 113, 133, 0.25); }
+  100% { box-shadow: 0 0 0 0 rgba(251, 113, 133, 0); }
+}
+
+@keyframes tg-cart-bump {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+@keyframes tg-slide-up {
+  from { transform: translateY(18px); opacity: 0.92; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+  }
+}

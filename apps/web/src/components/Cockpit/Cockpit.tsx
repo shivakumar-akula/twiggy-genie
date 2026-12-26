@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Activity, AlertCircle, LogOut, MessageSquare, Moon, Package, Plug, RefreshCw,
+  Activity, AlertCircle, BarChart3, CheckCircle2, LogOut, MessageSquare, Moon, Package, Plug, RefreshCw,
   ShieldAlert, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, Sun, User, Users, UtensilsCrossed, X,
 } from "lucide-react";
 import type { Diet, Profile } from "@twiggy/shared";
@@ -21,10 +21,11 @@ import { Chat, type ChatEntry, type ChatToolChip } from "../Chat/Chat";
 import { ConnectModal } from "../ConnectModal/ConnectModal";
 import { GroupOrderModal } from "../GroupOrder/GroupOrderModal";
 import { OrdersView } from "../OrdersView/OrdersView";
+import { EvalsView } from "../EvalsView/EvalsView";
 import { TracePanel } from "../TracePanel/TracePanel";
 
 const DIETS: Diet[] = ["veg", "jain", "eggetarian", "nonveg"];
-type MainView = "chat" | "browse" | "orders" | "trace";
+type MainView = "chat" | "browse" | "orders" | "trace" | "evals";
 interface ToastItem { id: string; title: string; message: string; kind: "error" | "warn" | "success"; }
 
 export function Cockpit() {
@@ -47,6 +48,9 @@ export function Cockpit() {
   const [guardrailEvents, setGuardrailEvents] = useState<GuardrailEventItem[]>([]);
   const [traces, setTraces] = useState<TraceEntry[]>([]);
   const [tracePulse, setTracePulse] = useState(false);
+  const [shieldFlash, setShieldFlash] = useState(false);
+  const [cartBump, setCartBump] = useState(false);
+  const [lastPlacedOrder, setLastPlacedOrder] = useState<{ id: string; total_inr: number; eta_minutes: number } | null>(null);
   const [sanitizedIds, setSanitizedIds] = useState<string[]>([]);
 
   const [activeView, setActiveView] = useState<MainView>("chat");
@@ -65,11 +69,28 @@ export function Cockpit() {
 
   const lastOrderStatusRef = useRef<string | null>(null);
   const streamCloseRef = useRef<(() => void) | null>(null);
+  const prevCartCountRef = useRef<number>(0);
 
   const pushToast = useCallback((toast: Omit<ToastItem, "id">) => {
     const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
-    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 4500);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 4000);
+  }, []);
+
+  const triggerGuardrailFlash = useCallback(() => {
+    setShieldFlash(true);
+    setTimeout(() => setShieldFlash(false), 900);
+  }, []);
+
+  const formatGuardrailToast = useCallback((code: string, message?: string, detail?: Record<string, unknown>) => {
+    if (code === "BLOCKED_ALLERGEN") {
+      const matched = Array.isArray(detail?.matched_allergens) ? (detail!.matched_allergens as string[]).map(formatAllergen).join(", ") : "";
+      return matched ? `Blocked: contains ${matched}` : (message || "Blocked: contains a restricted allergen");
+    }
+    if (code === "REAUTH_REQUIRED_HIGH_VALUE") {
+      return "Blocked: exceeds ₹2,000 — confirmation required";
+    }
+    return message || getGuardrailBadge(code, detail).label;
   }, []);
 
   const recordRestTrace = useCallback((name: string, args: Record<string, unknown>, result: unknown, latencyMs: number, guardrailCode?: string) => {
@@ -201,8 +222,13 @@ export function Cockpit() {
   };
 
   const handleGuardrailError = (err: unknown, fallback: string) => {
-    if (err instanceof ApiError && err.code) pushToast({ kind: "warn", title: getGuardrailBadge(err.code).label, message: err.message });
-    else pushToast({ kind: "error", title: fallback, message: err instanceof Error ? err.message : "Please try again." });
+    if (err instanceof ApiError && err.code) {
+      if (isSafetyGuardrailCode(err.code)) triggerGuardrailFlash();
+      const rawDetail = (err as { detail?: Record<string, unknown> }).detail;
+      pushToast({ kind: "warn", title: getGuardrailBadge(err.code, rawDetail).label, message: formatGuardrailToast(err.code, err.message, rawDetail) });
+    } else {
+      pushToast({ kind: "error", title: fallback, message: err instanceof Error ? err.message : "Please try again." });
+    }
   };
 
   const handleAddDish = async (restaurantId: string, dishId: string) => {
@@ -290,7 +316,7 @@ export function Cockpit() {
               turnChips[i] = { ...turnChips[i]!, latency_ms: data.latency_ms, guardrail_code: data.guardrail_code, ...(rawDetail ? { detail: rawDetail } : {}) }; break;
             }
           }
-          if (data.guardrail_code) pushToast({ kind: "warn", title: getGuardrailBadge(data.guardrail_code).label, message: `Guardrail triggered on ${data.name}` });
+          if (data.guardrail_code) { if (isSafetyGuardrailCode(data.guardrail_code)) triggerGuardrailFlash(); pushToast({ kind: "warn", title: getGuardrailBadge(data.guardrail_code, rawDetail).label, message: formatGuardrailToast(data.guardrail_code, `Guardrail triggered on ${data.name}`, rawDetail) }); }
           if (data.result && typeof data.result === "object") {
             const sr = data.result as { sanitized_restaurants?: unknown; restaurant?: { id?: string; injection_neutralized?: boolean } };
             const ids: string[] = [];
@@ -328,7 +354,7 @@ export function Cockpit() {
     try {
       const order = await placeOrderApi(token, confirmationId, ack);
       const ms = Date.now() - t0; recordRestTrace("place_order", args, order, ms);
-      setPreview(null); setActiveOrder(order); setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]); lastOrderStatusRef.current = `${order.id}:${order.status}`;
+      setPreview(null); setLastPlacedOrder({ id: order.id, total_inr: order.total_inr, eta_minutes: order.eta_minutes }); setActiveOrder(order); setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]); lastOrderStatusRef.current = `${order.id}:${order.status}`;
       setMessages((prev) => [...prev, { id: `ord-${Date.now()}`, role: "system", content: `Order #${order.id.slice(0, 8)} placed (₹${order.total_inr.toFixed(0)} · ETA ${order.eta_minutes} min · ${ms} ms)` }]);
       pushToast({ kind: "success", title: "Order placed", message: `Tracking #${order.id.slice(0, 8)} live via SSE` });
       setCartOpen(false); setActiveView("orders"); await refreshSideData(token);
@@ -354,6 +380,15 @@ export function Cockpit() {
   };
 
   const cartItemCount = cart?.items.reduce((sum, i) => sum + i.qty, 0) ?? 0;
+  useEffect(() => {
+    if (cartItemCount > prevCartCountRef.current) {
+      setCartBump(true);
+      const t = setTimeout(() => setCartBump(false), 260);
+      prevCartCountRef.current = cartItemCount;
+      return () => clearTimeout(t);
+    }
+    prevCartCountRef.current = cartItemCount;
+  }, [cartItemCount]);
   const dbSafetyCount = guardrailEvents.filter((e) => isSafetyGuardrailCode(e.code)).length;
   const traceSafetyCount = traces.filter((t) => t.guardrail_code && isSafetyGuardrailCode(t.guardrail_code)).length;
   const blockedCount = Math.max(dbSafetyCount, traceSafetyCount);
@@ -367,11 +402,11 @@ export function Cockpit() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-[#F7F7F9] text-[#1A1D23] dark:bg-[#0B0D12] dark:text-slate-100">
-      <div className="pointer-events-none fixed bottom-20 right-4 z-50 flex w-80 flex-col gap-2 lg:bottom-4">
+      <div className="pointer-events-none fixed bottom-16 left-3 right-3 z-50 flex flex-col gap-2 sm:left-auto sm:right-4 sm:w-80 lg:bottom-auto lg:top-16">
         {toasts.map((t) => (
           <div key={t.id} className={`pointer-events-auto flex items-start justify-between gap-2 rounded-2xl border bg-white px-3.5 py-2.5 text-xs shadow-lg dark:bg-[#141923] ${t.kind === "success" ? "border-emerald-200 text-emerald-900 dark:border-emerald-800 dark:text-emerald-200" : t.kind === "warn" ? "border-amber-200 text-amber-900 dark:border-amber-800 dark:text-amber-200" : "border-rose-200 text-rose-900 dark:border-rose-800 dark:text-rose-200"}`}>
             <div className="flex items-start gap-2">
-              {t.kind === "warn" ? <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" /> : <AlertCircle className={`mt-0.5 h-4 w-4 shrink-0 ${t.kind === "success" ? "text-emerald-600" : "text-rose-600"}`} />}
+              {t.kind === "warn" ? <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" /> : t.kind === "success" ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 animate-[tg-check-pop_0.35s_ease-out] motion-reduce:animate-none" /> : <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />}
               <div><p className="font-bold">{t.title}</p><p className="text-[11px] text-slate-600 dark:text-slate-300">{t.message}</p></div>
             </div>
             <button type="button" onClick={() => setToasts((p) => p.filter((x) => x.id !== t.id))} className="text-slate-400 hover:text-[#1A1D23] dark:hover:text-white"><X className="h-3.5 w-3.5" /></button>
@@ -394,7 +429,10 @@ export function Cockpit() {
           <div className="my-1.5 h-px w-8 bg-slate-200 dark:bg-slate-800" />
           <button type="button" title={traces.length > 0 ? `MCP & REST Trace Inspector (${traces.length})` : "MCP & REST Trace Inspector"} onClick={() => setActiveView("trace")} className={railBtn(activeView === "trace")}>
             <Activity className="h-5 w-5" /><span>Trace</span>
-            {traces.length > 0 && <span className={`absolute right-1 top-1 rounded-full px-1 text-[9px] font-bold tabular-nums ${tracePulse ? "animate-pulse bg-[#FC8019] text-white" : "bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900"}`}>{traces.length > 9 ? "9+" : traces.length}</span>}
+            {traces.length > 0 && <span className={`absolute right-1 top-1 rounded-full px-1 text-[9px] font-bold tabular-nums ${tracePulse ? "animate-pulse motion-reduce:animate-none bg-[#FC8019] text-white" : "bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900"}`}>{traces.length > 9 ? "9+" : traces.length}</span>}
+          </button>
+          <button type="button" title="Evaluation Report (v1 vs v2)" onClick={() => setActiveView("evals")} className={railBtn(activeView === "evals")}>
+            <BarChart3 className="h-5 w-5" /><span>Evals</span>
           </button>
         </div>
         <div className="flex w-full flex-col items-center gap-1.5">
@@ -412,7 +450,7 @@ export function Cockpit() {
           <div className="flex shrink-0 items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FC8019] text-white lg:hidden"><Sparkles className="h-4 w-4" /></div>
             <h1 className="text-sm font-extrabold tracking-tight text-[#1A1D23] sm:text-base dark:text-white">Twiggy <span className="text-[#FC8019]">Genie</span></h1>
-            <span title={bootError ? "Server unreachable" : bootLoading ? "Connecting…" : "Server online"} className={`h-2 w-2 rounded-full ${bootError ? "bg-rose-500" : bootLoading ? "animate-pulse bg-amber-400" : "bg-emerald-500"}`} />
+            <span title={bootError ? "Server unreachable" : bootLoading ? "Connecting…" : "Server online"} className={`h-2 w-2 rounded-full ${bootError ? "bg-rose-500" : bootLoading ? "animate-pulse motion-reduce:animate-none bg-amber-400" : "bg-emerald-500"}`} />
           </div>
 
           <div className="flex min-w-0 items-center gap-2">
@@ -427,15 +465,16 @@ export function Cockpit() {
               </button>
             )}
             {profile && (
-              <button type="button" onClick={() => setActiveView("trace")} title="Open Guardrails & MCP Trace" className="hidden shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 transition hover:border-emerald-400 lg:inline-flex dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+              <button type="button" onClick={() => setActiveView("trace")} title="Open Guardrails & MCP Trace" className={`hidden shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition motion-reduce:transition-none lg:inline-flex ${shieldFlash ? "border-rose-400 bg-rose-50 text-rose-700 ring-2 ring-rose-400 animate-[tg-shield-flash_0.85s_ease-out] motion-reduce:animate-none dark:border-rose-500 dark:bg-rose-950/60 dark:text-rose-200" : "border-emerald-200 bg-emerald-50 text-emerald-800 hover:border-emerald-400 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"}`}>
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                 {blockedCount > 0 || sanitizedCount > 0 ? <span className="tabular-nums">{blockedCount} safety blocked · {sanitizedCount} sanitized</span> : <span>Guardrails active</span>}
               </button>
             )}
             <button type="button" onClick={() => setConnectOpen(true)} className="hidden shrink-0 items-center gap-1.5 rounded-xl border border-[#FFD3B0] bg-[#FFF4EB] px-3 py-1.5 text-xs font-bold text-[#FC8019] transition hover:bg-[#FC8019] hover:text-white sm:inline-flex dark:border-[#FC8019]/40 dark:bg-[#FC8019]/15"><Plug className="h-3.5 w-3.5" /> Connect MCP</button>
-            <button type="button" title="Toggle Cart drawer" onClick={() => setCartOpen((o) => !o)} className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${cartOpen ? "border-[#FC8019] bg-[#FC8019] text-white" : "border-slate-200 bg-white text-[#1A1D23] hover:border-[#FC8019] dark:border-slate-700 dark:bg-[#141923] dark:text-slate-100"}`}>
+            <button type="button" title="Toggle Cart drawer" onClick={() => setCartOpen((o) => !o)} className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-transform duration-200 motion-reduce:transition-none motion-reduce:scale-100 ${cartBump ? "scale-110" : "scale-100"} ${cartOpen ? "border-[#FC8019] bg-[#FC8019] text-white" : "border-slate-200 bg-white text-[#1A1D23] hover:border-[#FC8019] dark:border-slate-700 dark:bg-[#141923] dark:text-slate-100"}`}>
               <ShoppingBag className="h-3.5 w-3.5" /><span className="tabular-nums">Cart · {cartItemCount}</span>
             </button>
+            <button type="button" onClick={() => setGroupOpen(true)} title="Group Order" className="rounded-xl border border-slate-200 p-1.5 text-slate-600 lg:hidden dark:border-slate-700 dark:text-slate-300"><Users className="h-4 w-4" /></button>
             <button type="button" onClick={toggleTheme} title="Toggle Theme" className="rounded-xl border border-slate-200 p-1.5 text-slate-600 lg:hidden dark:border-slate-700 dark:text-slate-300">{isDark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}</button>
             {profile && <button type="button" onClick={() => setAccountOpen(true)} title="Profile" className="rounded-xl border border-slate-200 p-1.5 text-[#FC8019] lg:hidden dark:border-slate-700"><User className="h-4 w-4" /></button>}
           </div>
@@ -454,13 +493,14 @@ export function Cockpit() {
             {activeView === "browse" && token && profile && <BrowsePanel token={token} userCity={profile.city} diet={profile.diet} allergens={profile.allergens} refreshKey={profileRefreshKey} cart={cart} actionBusy={actionBusy} onAddDish={(r, d) => void handleAddDish(r, d)} onSetQty={(r, d, q) => void handleSetQty(r, d, q)} onOpenProfile={() => { syncDraftFromProfile(profile); setPrefsOpen(true); }} onSanitizedIds={handleSanitizedIds} />}
             {activeView === "orders" && <OrdersView orders={orders} activeOrder={activeOrder} actionBusy={actionBusy} onCancelOrder={(id) => void handleCancelOrder(id)} onSelectOrder={(id) => void handleSelectOrder(id)} onReorderOrder={(o) => void handleReorderOrder(o)} onBrowse={() => setActiveView("browse")} />}
             {activeView === "trace" && <div className="h-full overflow-hidden bg-[#F7F7F9] dark:bg-[#0B0D12]"><TracePanel traces={traces} guardrailEvents={guardrailEvents} /></div>}
+            {activeView === "evals" && <div className="h-full overflow-hidden bg-[#F7F7F9] dark:bg-[#0B0D12]"><EvalsView /></div>}
           </main>
 
           {cartOpen && (
             <>
-              <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={() => setCartOpen(false)} />
-              <aside className="fixed inset-y-0 right-0 z-40 w-[90vw] max-w-[365px] border-l border-slate-200 bg-white shadow-2xl lg:static lg:z-auto lg:w-[355px] lg:shrink-0 lg:shadow-none dark:border-slate-800 dark:bg-[#11151E]">
-                <CartPanel cart={cart} preview={preview} deliveryAddress={profile?.address || profile?.city || ""} actionBusy={actionBusy} onSetQty={(r, d, q) => void handleSetQty(r, d, q)} onClearCart={() => void handleClearCart()} onPreview={() => void handlePreview()} onPlace={(id, ack) => void handlePlace(id, ack)} onClose={() => setCartOpen(false)} />
+              <div className="fixed inset-0 z-40 bg-black/45 lg:hidden" onClick={() => setCartOpen(false)} />
+              <aside className="fixed inset-0 z-50 flex flex-col border-slate-200 bg-white shadow-2xl animate-[tg-slide-up_0.22s_ease-out] motion-reduce:animate-none sm:inset-y-0 sm:left-auto sm:w-[90vw] sm:max-w-[380px] sm:border-l lg:static lg:z-auto lg:w-[355px] lg:shrink-0 lg:animate-none lg:border-l lg:shadow-none dark:border-slate-800 dark:bg-[#11151E]">
+                <CartPanel cart={cart} preview={preview} lastPlacedOrder={lastPlacedOrder} deliveryAddress={profile?.address || profile?.city || ""} actionBusy={actionBusy} onSetQty={(r, d, q) => void handleSetQty(r, d, q)} onClearCart={() => void handleClearCart()} onPreview={() => void handlePreview()} onPlace={(id, ack) => void handlePlace(id, ack)} onClose={() => setCartOpen(false)} />
               </aside>
             </>
           )}
@@ -470,8 +510,8 @@ export function Cockpit() {
           <button type="button" onClick={() => setActiveView("chat")} className={`flex flex-col items-center py-1 text-[10px] font-bold ${activeView === "chat" ? "text-[#FC8019]" : "text-slate-500"}`}><MessageSquare className="h-4 w-4" />Chat</button>
           <button type="button" onClick={() => setActiveView("browse")} className={`flex flex-col items-center py-1 text-[10px] font-bold ${activeView === "browse" ? "text-[#FC8019]" : "text-slate-500"}`}><UtensilsCrossed className="h-4 w-4" />Browse</button>
           <button type="button" onClick={() => setActiveView("orders")} className={`relative flex flex-col items-center py-1 text-[10px] font-bold ${activeView === "orders" ? "text-[#FC8019]" : "text-slate-500"}`}><Package className="h-4 w-4" />Orders{hasLiveOrder && <span className="absolute right-4 top-0.5 h-2 w-2 rounded-full bg-emerald-500" />}</button>
-          <button type="button" onClick={() => setGroupOpen(true)} className="flex flex-col items-center py-1 text-[10px] font-bold text-slate-500"><Users className="h-4 w-4" />Group</button>
           <button type="button" onClick={() => setActiveView("trace")} className={`flex flex-col items-center py-1 text-[10px] font-bold ${activeView === "trace" ? "text-[#FC8019]" : "text-slate-500"}`}><Activity className="h-4 w-4" />Trace</button>
+          <button type="button" onClick={() => setActiveView("evals")} className={`flex flex-col items-center py-1 text-[10px] font-bold ${activeView === "evals" ? "text-[#FC8019]" : "text-slate-500"}`}><BarChart3 className="h-4 w-4" />Evals</button>
         </nav>
       </div>
 

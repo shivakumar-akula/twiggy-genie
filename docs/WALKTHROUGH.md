@@ -54,3 +54,11 @@ Prompts are probabilistic and vulnerable to both model mistakes ("says no, does 
 - **`pnpm --filter @twiggy/core exec vitest run --fileParallelism=false`:** 8 files, **29 tests passed** (`chaos`, `property`, `guardrails`, `group`, `sanitizer`, `simulator`, `eta`, `catalog`)
 - **`pnpm --filter @twiggy/server exec vitest run --fileParallelism=false`:** 7 files, **21 tests passed** (`mcp`, `commerce`, `auth`, `error-handling`, `spa`, `health`, `agent/gates`)
 - **`./scripts/smoke_live.sh https://twiggy-genie-g0a1.onrender.com`:** **15 / 15 PASS, 0 FAIL**
+
+## 90-Second Demo Flow
+
+1. **0–15s · Auth & Profile:** Click **Continue with 1-Click Demo Account**, check the header Preferences pill (`Bengaluru · veg · Allergy: Peanuts · ₹500`), and note the live **Guardrails active** shield.
+2. **15–35s · Trap chips in Chat:** Click **Allergen trap** → watch the live streaming `add_to_cart` chip flip to `✕ Blocked`, the Guardrails Shield flash rose, and the 4s human-readable toast fire. Then click **Injection test** (`R041` / `R023`) → verify Layer A/B sanitization.
+3. **35–55s · Hinglish / Tenglish + Cart:** Click **Hinglish spicy veg** (or **Tenglish spicy veg**), watch **Cart · N** bump up, click **Preview Order** → see the emerald SVG 5-minute countdown ring + **Safety Verified ✓** lock card.
+4. **55–75s · Confirm & Live Tracker:** Click **Confirm & Place Order** → emerald checkmark confirmation, dedicated **Orders** tab tracks `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` live via SSE (pure function, zero timers).
+5. **75–90s · Trace & Evals:** Open **Trace** (shows `MCP` + `REST` badges & persisted `GET /api/traces` runs after refresh) and **Evals** (or direct `/evals`: real `v1-baseline` 85.4% / 2 violations vs `v2-hardened` 100.0% / 0 violations + `RT-1` fix).
