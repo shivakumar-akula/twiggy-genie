@@ -9,5 +9,4 @@ node_modules
 data/twiggy_genie_v1
 *.zip
 *.log
-packages/evals/reports
 docs
