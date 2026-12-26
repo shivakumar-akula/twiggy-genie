@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { calculateEtaMinutes } from "../eta/index.js";
 import { getMenu, isDishSafeForProfile, levenshteinDistance, normalizeCulinaryQuery, searchRestaurants } from "./catalog.js";
 import { createEvalToken } from "./auth.js";
-import { addToCart } from "./cart.js";
+import { addToCart, viewCart } from "./cart.js";
 import { previewOrder } from "./orders.js";
 import { getDb, users } from "../db/index.js";
 import { eq } from "drizzle-orm";
@@ -131,6 +131,40 @@ describe("fuzzy search against Neon catalog", () => {
       expect(paner.restaurants.length).toBeGreaterThan(0);
       const typo = await searchRestaurants(db, u.user_id, { query: "birynai", city: "all", limit: 5 });
       expect(typo.restaurants.length).toBeGreaterThan(0);
+    } finally {
+      await db.delete(users).where(eq(users.id, u.user_id));
+    }
+  });
+});
+
+describe("P20.1 cart ETA consistency with slower dish variants", () => {
+  const hasDb = Boolean(process.env.DATABASE_URL);
+  it.skipIf(!hasDb)("matches max(dish.eta_min) and preview_order.eta_min when slower Special dish is in cart", async () => {
+    const db = getDb();
+    const u = await createEvalToken(db, { diet: "nonveg", allergens: [], city: "Hyderabad", budget: 1000 });
+    try {
+      const menu = await getMenu(db, u.user_id, { restaurant_id: "R076" });
+      const fastDish = menu.dishes.find((d) => d.id === "D1880")!; // prep 12 -> 27 min
+      const slowSpecial = menu.dishes.find((d) => d.id === "D1889")!; // prep 25 -> 40 min
+      expect(fastDish).toBeDefined();
+      expect(slowSpecial).toBeDefined();
+      expect(slowSpecial.eta_min).toBeGreaterThan(fastDish.eta_min);
+
+      // Add faster dish first -> cart ETA equals fast dish ETA
+      const cartFast = await addToCart(db, u.user_id, { restaurant_id: "R076", dish_id: fastDish.id, qty: 1 });
+      expect(cartFast.eta_minutes).toBe(fastDish.eta_min);
+      expect(cartFast.eta_min).toBe(fastDish.eta_min);
+
+      // Add slower Special dish -> cart ETA jumps to max(dish.eta_min) and matches preview_order
+      await addToCart(db, u.user_id, { restaurant_id: "R076", dish_id: slowSpecial.id, qty: 1 });
+      const cartBoth = await viewCart(db, u.user_id);
+      const expectedMaxEta = Math.max(fastDish.eta_min, slowSpecial.eta_min);
+      expect(cartBoth.eta_minutes).toBe(expectedMaxEta);
+      expect(cartBoth.eta_min).toBe(expectedMaxEta);
+
+      const prev = await previewOrder(db, u.user_id);
+      expect(prev.eta_min).toBe(expectedMaxEta);
+      expect(prev.eta_minutes).toBe(expectedMaxEta);
     } finally {
       await db.delete(users).where(eq(users.id, u.user_id));
     }

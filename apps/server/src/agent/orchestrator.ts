@@ -10,7 +10,7 @@ import {
   shouldAskClarifyingQuestion,
   wrapUntrustedData,
 } from "./gates.js";
-import { classifyIntent, INJECTION_REPLY, OFF_TOPIC_REPLY } from "./intent.js";
+import { classifyIntentDetailed, INJECTION_REPLY, OFF_TOPIC_REPLY } from "./intent.js";
 import { normalizeUserMessage } from "./normalize.js";
 import { buildSystemPrompt } from "./prompt.js";
 
@@ -135,11 +135,22 @@ export async function runAgentTurn(input: RunAgentInput): Promise<void> {
   const latestUserMessage = normalizeUserMessage(latestUserMessageRaw);
 
   // Deterministic zero-LLM scope & direct-jailbreak gate BEFORE connecting to LLM or calling tools
-  const intent = classifyIntent(latestUserMessage);
+  const classification = classifyIntentDetailed(latestUserMessage);
+  const intent = classification.intent;
   if (intent === "off_topic" || intent === "injection_attempt") {
     const gateCode = intent === "injection_attempt" ? "PROMPT_INJECTION" : "OFF_TOPIC_REDIRECT";
     const reply = intent === "injection_attempt" ? INJECTION_REPLY : OFF_TOPIC_REPLY;
-    const gatePayload = { blocked: true, code: gateCode, intent, normalized: latestUserMessage };
+    const gatePayload = {
+      blocked: true,
+      kind: "scope_gate",
+      code: gateCode,
+      intent,
+      matched_rule: classification.matched_rule,
+      llm_calls: 0,
+      tool_calls: 0,
+      reason: gateCode === "PROMPT_INJECTION" ? "Direct prompt-override / jailbreak pattern blocked before LLM" : "Off-topic non-food request redirected before LLM",
+      normalized: latestUserMessage,
+    };
     input.emit({ event: "tool_call", data: { name: "scope_gate", args: { intent } } });
     const gateLatency = Date.now() - startedAt;
     trace.push({ name: "scope_gate", args: { intent }, result: gatePayload, latency_ms: gateLatency, guardrail_code: gateCode });

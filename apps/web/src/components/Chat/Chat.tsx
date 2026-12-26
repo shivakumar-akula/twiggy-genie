@@ -7,7 +7,7 @@ import {
   type VoiceMode,
 } from "../../lib/voice";
 
-export interface ChatToolChip { name: string; latency_ms?: number; guardrail_code?: string; detail?: Record<string, unknown>; }
+export interface ChatToolChip { name: string; latency_ms?: number; guardrail_code?: string; detail?: Record<string, unknown>; kind?: "tool" | "scope_gate"; result?: unknown; }
 export interface ChatEntry { id: string; role: "user" | "assistant" | "system"; content: string; streaming?: boolean; tools?: ChatToolChip[]; latency_ms?: number; error?: string; retryPrompt?: string; }
 
 const ALL_DEMO_CHIPS: Array<{ label: string; prompt: string; trap?: boolean }> = [
@@ -43,26 +43,42 @@ function renderFormattedText(text: string) {
   });
 }
 
+function isScopeGateOnly(tools: ChatToolChip[]): boolean {
+  return tools.length > 0 && tools.every((t) => t.kind === "scope_gate" || t.name === "scope_gate");
+}
+
 function ToolCallDrawer({ tools }: { tools: ChatToolChip[] }) {
   const [expanded, setExpanded] = useState(false);
+  const scopeOnly = isScopeGateOnly(tools);
+  const realToolsCount = tools.filter((t) => t.kind !== "scope_gate" && t.name !== "scope_gate").length;
   const blockedBadges = tools.filter((t) => t.guardrail_code).map((t) => ({ name: t.name, badge: getGuardrailBadge(t.guardrail_code!, t.detail) }));
   return (
     <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
       <button type="button" onClick={() => setExpanded((v) => !v)} className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-600 shadow-sm transition hover:border-[#FC8019]/50 hover:text-[#FC8019] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
         {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-        <Wrench className="h-2.5 w-2.5 text-[#FC8019]" />{tools.length} tool call{tools.length === 1 ? "" : "s"}
+        {scopeOnly ? (
+          <><ShieldAlert className="h-3 w-3 text-[#FC8019]" />Scope gate</>
+        ) : (
+          <><Wrench className="h-2.5 w-2.5 text-[#FC8019]" />{realToolsCount} tool call{realToolsCount === 1 ? "" : "s"}</>
+        )}
       </button>
       {blockedBadges.map((item, idx) => (
         <span key={idx} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${item.badge.className}`}><ShieldAlert className="h-2.5 w-2.5" /> {item.badge.label}</span>
       ))}
       {expanded && (
-        <div className="mt-1 flex w-full flex-wrap gap-1">
-          {tools.map((t, idx) => (
-            <span key={idx} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[10px] text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-              {t.name}{t.latency_ms !== undefined && <span className="text-slate-400">{t.latency_ms} ms</span>}
-            </span>
-          ))}
-        </div>
+        scopeOnly ? (
+          <pre className="mt-1 w-full max-w-md overflow-x-auto rounded-xl border border-slate-200 bg-slate-900 px-3 py-2 font-mono text-[10px] text-emerald-300 dark:border-slate-700">
+            {JSON.stringify(tools[0]?.result ?? { intent: "off_topic", llm_calls: 0, tool_calls: 0, reason: tools[0]?.guardrail_code }, null, 2)}
+          </pre>
+        ) : (
+          <div className="mt-1 flex w-full flex-wrap gap-1">
+            {tools.map((t, idx) => (
+              <span key={idx} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[10px] text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                {t.name}{t.latency_ms !== undefined && <span className="text-slate-400">{t.latency_ms} ms</span>}
+              </span>
+            ))}
+          </div>
+        )
       )}
     </div>
   );
@@ -240,7 +256,7 @@ export function Chat({ messages, busy, preferences, onSend, onRetry, onResetChat
                     </button>
                     {m.tools && m.tools.length > 0 && m.latency_ms !== undefined && (
                       <button type="button" onClick={() => onOpenTrace?.()} title="Inspect tool calls in MCP Trace" className="rounded-full border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-slate-500 tabular-nums transition hover:border-[#FC8019] hover:text-[#FC8019] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
-                        {m.tools.length} tool{m.tools.length === 1 ? "" : "s"} · {m.latency_ms} ms
+                        {isScopeGateOnly(m.tools) ? `Scope gate · ${m.latency_ms} ms · 0 tools` : `${m.tools.filter((t) => t.name !== "scope_gate" && t.kind !== "scope_gate").length} tool${m.tools.filter((t) => t.name !== "scope_gate" && t.kind !== "scope_gate").length === 1 ? "" : "s"} · ${m.latency_ms} ms`}
                       </button>
                     )}
                     {showTeluguToggles && (

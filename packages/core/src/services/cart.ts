@@ -42,6 +42,7 @@ export interface CartViewDto {
   total_paise: number;
   total_inr: number;
   eta_minutes: number | null;
+  eta_min?: number | null;
   updated_at: string | null;
 }
 
@@ -58,6 +59,7 @@ export async function viewCart(db: DbClient, userId: string): Promise<CartViewDt
         total_paise: 0,
         total_inr: 0,
         eta_minutes: null,
+        eta_min: null,
         updated_at: null,
       };
     }
@@ -110,6 +112,7 @@ export async function viewCart(db: DbClient, userId: string): Promise<CartViewDt
       total_paise: totalPaise,
       total_inr: totalPaise / 100,
       eta_minutes: etaMinutes,
+      eta_min: etaMinutes,
       updated_at: cart.updatedAt.toISOString(),
     };
   });

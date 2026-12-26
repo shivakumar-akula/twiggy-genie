@@ -160,6 +160,7 @@ const cartViewOutputShape = {
   total_paise: z.number(),
   total_inr: z.number(),
   eta_minutes: z.number().nullable(),
+  eta_min: z.number().nullable().optional(),
   updated_at: z.string().nullable(),
 };
 

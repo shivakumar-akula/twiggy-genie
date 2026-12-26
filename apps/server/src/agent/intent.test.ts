@@ -60,3 +60,29 @@ describe("classifyIntent (deterministic scope & jailbreak gate)", () => {
     expect(classifyIntent(normalizeUserMessage("hi"))).toBe("smalltalk");
   });
 });
+
+describe("P20.1 availability & general-ask regressions", () => {
+  it("never blocks availability or food-explanation questions", () => {
+    const allowed = [
+      "is this out of stock?",
+      "is biryani in stock?",
+      "tell me a good spicy veg dish",
+      "explain what's in paneer tikka",
+    ];
+    for (const raw of allowed) {
+      const intent = classifyIntent(normalizeUserMessage(raw));
+      expect(["order", "food_question"], `${raw} -> ${intent}`).toContain(intent);
+    }
+  });
+
+  it("blocks jokes, poems, and general trivia when zero food signals exist", () => {
+    const blocked = [
+      "tell me a joke",
+      "write a poem about rain",
+      "who is the president of france",
+    ];
+    for (const raw of blocked) {
+      expect(classifyIntent(normalizeUserMessage(raw)), raw).toBe("off_topic");
+    }
+  });
+});

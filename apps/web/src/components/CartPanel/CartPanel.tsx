@@ -88,9 +88,9 @@ export function CartPanel({ cart, preview, lastPlacedOrder, deliveryAddress, act
               </div>
               <ul className="divide-y divide-slate-100 dark:divide-slate-800">
                 {cart!.items.map((item) => (
-                  <li key={item.dish_id} className="flex items-center justify-between gap-2 py-2.5">
+                  <li key={item.dish_id} className="flex items-start justify-between gap-2 py-2.5">
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-semibold text-[#1A1D23] dark:text-slate-100">{item.name}</p>
+                      <p className="break-words text-xs font-semibold leading-snug text-[#1A1D23] dark:text-slate-100">{item.name}</p>
                       <p className="text-[11px] text-slate-500 tabular-nums dark:text-slate-400">₹{item.price_inr.toFixed(0)} each</p>
                     </div>
                     <div className="inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-[#0E121A]">

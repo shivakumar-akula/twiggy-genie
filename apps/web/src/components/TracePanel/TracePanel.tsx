@@ -78,10 +78,10 @@ export function TracePanel({ traces, guardrailEvents }: TracePanelProps) {
                     <button type="button" onClick={() => toggle(t.id)} className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition hover:bg-slate-50 dark:hover:bg-slate-800/70">
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
                         {isOpen ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />}
-                        <Wrench className="h-3 w-3 shrink-0 text-[#FC8019]" />
-                        <span className="truncate font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">{t.name}</span>
-                        <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${t.source === "REST" ? "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300" : "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"}`}>
-                          {t.source ?? "MCP"}
+                        {t.name === "scope_gate" ? <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" /> : <Wrench className="h-3 w-3 shrink-0 text-[#FC8019]" />}
+                        <span className="truncate font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">{t.name === "scope_gate" ? "Scope gate (0 tools)" : t.name}</span>
+                        <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${t.name === "scope_gate" ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200" : t.source === "REST" ? "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300" : "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"}`}>
+                          {t.name === "scope_gate" ? "GATE" : t.source ?? "MCP"}
                         </span>
                         {neutralizedIds.length > 0 && (
                           <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300" title={`Layer A/B stripped prompt injections from: ${neutralizedIds.join(", ")}`}>

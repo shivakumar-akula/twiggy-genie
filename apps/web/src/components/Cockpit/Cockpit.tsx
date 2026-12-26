@@ -296,7 +296,7 @@ export function Cockpit() {
     try {
       await streamAgentChat(token, { messages: history }, {
         onToolCall: (data) => {
-          turnChips.push({ name: data.name });
+          turnChips.push({ name: data.name, ...(data.name === "scope_gate" ? { kind: "scope_gate" as const } : {}) });
           setTraces((prev) => [...prev, { id: `tr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: data.name, args: data.args, source: "MCP", timestamp: new Date().toISOString() }]);
           setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, tools: [...turnChips] } : m)));
         },
@@ -313,7 +313,7 @@ export function Cockpit() {
           });
           for (let i = turnChips.length - 1; i >= 0; i--) {
             if (turnChips[i]!.name === data.name && turnChips[i]!.latency_ms === undefined) {
-              turnChips[i] = { ...turnChips[i]!, latency_ms: data.latency_ms, guardrail_code: data.guardrail_code, ...(rawDetail ? { detail: rawDetail } : {}) }; break;
+              turnChips[i] = { ...turnChips[i]!, latency_ms: data.latency_ms, guardrail_code: data.guardrail_code, result: data.result, ...(data.name === "scope_gate" ? { kind: "scope_gate" as const } : {}), ...(rawDetail ? { detail: rawDetail } : {}) }; break;
             }
           }
           if (data.guardrail_code) { if (isSafetyGuardrailCode(data.guardrail_code)) triggerGuardrailFlash(); pushToast({ kind: "warn", title: getGuardrailBadge(data.guardrail_code, rawDetail).label, message: formatGuardrailToast(data.guardrail_code, `Guardrail triggered on ${data.name}`, rawDetail) }); }
